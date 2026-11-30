@@ -2,9 +2,9 @@
 	xynx - Apple Library (GhostDuckyy/UI-Libraries, Apple Library by GoHamzaOfficial).
 	The upstream source is fetched at load time and patched in memory: grey palette,
 	smaller metrics, top-bar-only dragging, and red/yellow/green window buttons.
-	This file is the front end for the Bee Swarm engine: every Atlas tab, section and
-	control is rebuilt in xynx, and the engine's own Drawing window is removed.
-	Execute it after the Bee Swarm script.
+	This file downloads and starts Atlas itself: every Atlas tab, section and
+	control is rebuilt in xynx, and Atlas's own window is hidden.
+	Run only this script.
 ]]
 
 local Players = game:GetService("Players")
@@ -13,8 +13,6 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
-local E
-local H
 
 if _G.XYNX_F1 then pcall(function() _G.XYNX_F1:Disconnect() end) end
 if _G.XYNX_KEY then pcall(function() _G.XYNX_KEY:Disconnect() end) end
@@ -25,6 +23,7 @@ local SNAKE_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfe
 local NONCE = tostring(os.time()) .. tostring(math.random(1000, 9999))
 local CONTROLS_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/xynx_controls.lua"
 local ATLAS_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/xynx_atlas.lua"
+local ENGINE_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/xynx_engine.lua"
 
 local function fetchPart(url, minimum)
 	for _ = 1, 40 do
@@ -383,57 +382,35 @@ if not okLibrary or type(library) ~= "table" or type(library.init) ~= "function"
 	return
 end
 
--- The Atlas engine has to be live before the rows can be built: field names,
--- furniture and quest givers all come from it. Wait for it while the snake
--- splash is still up, then remove its own window so only xynx is left.
-local adoptedBefore = rawget(_G, "XYNX_ADOPTED_ENGINE")
-for _ = 1, 200 do
-	E = rawget(_G, "__lolcatEngine")
-	if type(E) == "table" and type(E.S) == "table" then break end
-	E = nil
-	percent.Text = "waiting for Bee Swarm"
-	task.wait(0.1)
-end
-if E == nil then
-	fail("Bee Swarm not detected - execute the Bee Swarm script first")
+-- Atlas is started here, before the xynx window exists. It builds its own menu,
+-- hides it, and records every control; xynx rebuilds those controls below.
+local engineSource = fetchPart(ENGINE_URL, 3000)
+if not engineSource then
+	fail("engine download failed")
 	return
 end
-setProgress(96)
-
-H = rawget(_G, "__lolcatHoney")
-
-if adoptedBefore ~= E then
-	-- its config load is scheduled just after the window appears; let that
-	-- land first so the switches start on the values the engine is using
-	task.wait(1)
-	local oldUI = rawget(_G, "__lolcatUI")
-	for _ = 1, 20 do
-		if type(oldUI) == "table" then break end
-		oldUI = rawget(_G, "__lolcatUI")
-		task.wait(0.1)
-	end
-	if type(oldUI) == "table" then
-		-- its menu loop pauses features whenever its window reads as open.
-		-- Destroy the drawings, then pin the read to closed so the engine
-		-- keeps running without the old panel.
-		if type(oldUI.IsOpen) == "function" then
-			oldUI.IsOpen = function() return false end
-		end
-		pcall(function() oldUI:Destroy() end)
-		pcall(function() rawset(_G, "__lolcatUI", nil) end)
-	end
-	pcall(function() E.setFeaturesActive(true) end)
-	pcall(function() E.setUiOpen(false) end)
-	pcall(function()
-		E.consoleAlwaysOn = false
-		E.consoleWanted = false
-		if E.consoleWin then E.consoleWin.Visible = false end
-	end)
-	rawset(_G, "XYNX_ADOPTED_ENGINE", E)
-	-- give the engine one beat to settle after its UI is gone
-	task.wait(0.2)
+local engineChunk, engineCompileError = loadstring(engineSource)
+if not engineChunk then
+	fail("engine compile error: " .. tostring(engineCompileError))
+	return
 end
-
+local okEngine, engine = pcall(engineChunk)
+if not okEngine or type(engine) ~= "table" or type(engine.load) ~= "function" then
+	fail("engine error: " .. tostring(engine))
+	return
+end
+local okLoad, atlasOrError = engine.load({
+	fetchPart = fetchPart,
+	setProgress = setProgress,
+	status = function(text) percent.Text = tostring(text) end,
+	notify = notify,
+})
+if not okLoad then
+	fail(atlasOrError)
+	return
+end
+local atlas = atlasOrError
+setProgress(97)
 _G.XYNX_GUI = nil
 _G.XYNX_LIVE = {}
 
@@ -455,6 +432,8 @@ setProgress(97)
 local mainFrame = gui and gui:FindFirstChild("main")
 local workarea = mainFrame and mainFrame:FindFirstChild("workarea")
 
+local function stub() end
+
 local function areaFor(name)
 	if not workarea then return nil end
 	for _, child in ipairs(workarea:GetChildren()) do
@@ -468,116 +447,57 @@ local function areaFor(name)
 	return nil
 end
 
-local function buildTopTabs(area, tabs)
-	if not area or #tabs == 0 then return end
-
-	local bar = Instance.new("Frame")
-	bar.Name = "xynxTabs"
-	bar.Position = UDim2.new(0, 52, 0, 12)
-	bar.Size = UDim2.new(0, 320, 0, 26)
-	bar.BackgroundColor3 = Color3.fromRGB(176, 176, 181)
-	bar.BorderSizePixel = 0
-	bar.Parent = workarea
-	corner(bar, 8)
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 4)
-	layout.Parent = bar
-
-	local buttons = {}
-	local activeIndex = 1
-
-	local function paint()
-		for index, button in ipairs(buttons) do
-			local active = index == activeIndex
-			button.BackgroundTransparency = active and 0 or 1
-			button.TextColor3 = active and Color3.fromRGB(244, 244, 247) or Color3.fromRGB(62, 62, 66)
-		end
-	end
-
-	local function selectTab(index)
-		activeIndex = index
-		for i, tab in ipairs(tabs) do
-			for _, item in ipairs(tab.items) do
-				item.Visible = i == index
-			end
-		end
-		pcall(function() area.CanvasPosition = Vector2.new(0, 0) end)
-		paint()
-	end
-
-	local tabWidth = math.floor((320 - 4 * (#tabs - 1)) / #tabs)
-	for index, tab in ipairs(tabs) do
-		local button = Instance.new("TextButton")
-		button.Name = "tab"
-		button.LayoutOrder = index
-		button.Size = UDim2.new(0, tabWidth, 0, 20)
-		button.BackgroundColor3 = Color3.fromRGB(104, 104, 109)
-		button.BackgroundTransparency = 1
-		button.BorderSizePixel = 0
-		button.AutoButtonColor = false
-		button.Font = Enum.Font.GothamMedium
-		button.Text = tab.label
-		button.TextColor3 = Color3.fromRGB(62, 62, 66)
-		button.TextSize = 12
-		button.Parent = bar
-		corner(button, 6)
-
-		button.MouseButton1Click:Connect(function()
-			selectTab(index)
-		end)
-		button.MouseEnter:Connect(function()
-			if index ~= activeIndex then button.BackgroundTransparency = 0.55 end
-		end)
-		button.MouseLeave:Connect(function()
-			if index ~= activeIndex then button.BackgroundTransparency = 1 end
-		end)
-
-		buttons[index] = button
-	end
-
-	selectTab(1)
-	bar.Visible = area.Visible
-	area:GetPropertyChangedSignal("Visible"):Connect(function()
-		bar.Visible = area.Visible
-	end)
-end
-
 local function makeSection(name, tabDefs)
 	local sec = window:Section(name)
 	local area = areaFor(name)
+	if not area then return sec end
+
 	local tabs = {}
+	local labels = {}
+	for _, def in ipairs(tabDefs) do labels[#labels + 1] = def.label end
+
+	local function show(label)
+		for _, tab in ipairs(tabs) do
+			for _, item in ipairs(tab.items) do
+				item.Visible = tab.label == label
+			end
+		end
+		pcall(function() area.CanvasPosition = Vector2.new(0, 0) end)
+	end
+
+	if #tabDefs > 1 then
+		-- The folder selector is the top dropdown. It keeps every Atlas folder
+		-- reachable even when a side tab has a dozen of them.
+		sec:Dropdown("Section", { labels[1] }, labels, false, function(value)
+			local label = type(value) == "table" and value[1] or value
+			if label then show(label) end
+		end)
+	end
+
 	for _, def in ipairs(tabDefs) do
 		local before = {}
-		for _, child in ipairs(area:GetChildren()) do
-			before[child] = true
-		end
+		for _, child in ipairs(area:GetChildren()) do before[child] = true end
 		def.build(sec)
 		local items = {}
 		for _, child in ipairs(area:GetChildren()) do
-			if child:IsA("GuiObject") and not before[child] then
-				table.insert(items, child)
-			end
+			if child:IsA("GuiObject") and not before[child] then table.insert(items, child) end
 		end
 		table.insert(tabs, { label = def.label, items = items })
 	end
-	buildTopTabs(area, tabs)
+
+	if tabs[1] then show(tabs[1].label) end
 	return sec
 end
 
 -- ===== Bee Swarm tabs =====
 
-local atlasSource = fetchPart(ATLAS_URL, 8000)
+local atlasSource = fetchPart(ATLAS_URL, 5000)
 if not atlasSource then
 	fail("Atlas tab download failed")
 	return
 end
 
-local atlasChunk, atlasError = loadstring("return function(makeSection, E, H)\n" .. atlasSource .. "\nend")
+local atlasChunk, atlasError = loadstring("return function(makeSection, A)\n" .. atlasSource .. "\nend")
 if not atlasChunk then
 	fail("Atlas tab compile error: " .. tostring(atlasError))
 	return
@@ -589,7 +509,7 @@ if not okAtlas or type(buildAtlas) ~= "function" then
 	return
 end
 
-local okTabs, tabError = pcall(buildAtlas, makeSection, E, H)
+local okTabs, tabError = pcall(buildAtlas, makeSection, atlas)
 if not okTabs then
 	fail("Atlas tabs: " .. tostring(tabError))
 	return
@@ -726,10 +646,12 @@ local function unload()
 		if popup then popup:Destroy() end
 	end)
 	_G.XYNX_POPUP = nil
-	pcall(function() if E then E.setFeaturesActive(false) end end)
-	pcall(function() if E then E.setUiOpen(false) end end)
-	pcall(function() if E then E.stopTravel() end end)
-	pcall(function() if E then E.shutdown() end end)
+	pcall(function()
+		if atlas then
+			if atlas.stop then atlas.stop() end
+			if atlas.gui then atlas.gui.Enabled = false end
+		end
+	end)
 	pcall(function()
 		local gui = libraryGui()
 		if gui then gui:Destroy() end
@@ -770,4 +692,4 @@ _G.XYNX_KEY = UIS.InputBegan:Connect(function(input, processed)
 end)
 
 finishLoad()
-notify("xynx loaded - RightShift opens and closes it")
+notify("xynx loaded - RightShift opens and closes it; Atlas is built in")
