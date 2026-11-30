@@ -1,6 +1,6 @@
 --[[
 	Nova BSS Utility - standalone UI, no Atlas dependency.
-	22 features in a fixed 4-column grid (no scrolling), per-account saved settings.
+	24 features in a fixed 4-column grid (no scrolling), per-account saved settings.
 ]]
 
 local Players = game:GetService("Players")
@@ -27,7 +27,7 @@ local MUTED = Color3.fromRGB(139, 149, 167)
 local DEFAULTS = {
 	walk = 16, jump = 50, fov = 70, zoom = 20, flyspeed = 50, scale = 100,
 	fly = false, infjump = false, noclip = false, fullbright = false,
-	hideplayers = false, hideparticles = false, hideaccess = false,
+	hideplayers = false, hideparticles = false, hideaccess = false, freeze = false,
 	antiafk = false, autoclick = false, autorejoin = false,
 }
 
@@ -268,6 +268,20 @@ local function resetCharacter()
 	return "reset"
 end
 
+local function applyFreeze()
+	local _, character = getHumanoid()
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then root.Anchored = settings.freeze and true or false end
+end
+
+local function copyPosition()
+	local _, character = getHumanoid()
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then return "no character" end
+	local ok = pcall(function() setclipboard(tostring(root.Position)) end)
+	return ok and "position copied" or "clipboard unavailable"
+end
+
 local function copyJobId()
 	local ok = pcall(function() setclipboard(tostring(game.JobId)) end)
 	return ok and "job id copied" or "clipboard unavailable"
@@ -381,6 +395,12 @@ subtitle.Position = UDim2.fromOffset(38, 22)
 subtitle.Size = UDim2.fromOffset(120, 10)
 
 local closed = false
+local RUN = {}
+_G.__novaRun = RUN
+
+local function alive()
+	return _G.__novaRun == RUN and not closed
+end
 
 local function headerButton(text, xOffset, onClick)
 	local button = Instance.new("TextButton")
@@ -557,6 +577,8 @@ local function addSlider(text, key, minValue, maxValue, suffix, onChange)
 	table.insert(painters, paint)
 end
 
+local toast
+
 local function addButton(text, hint, onClick)
 	local cell = baseCell()
 
@@ -628,7 +650,7 @@ corner(toastLabel, 8)
 border(toastLabel, Color3.fromRGB(48, 58, 76))
 
 local toastToken = 0
-function toast(message)
+toast = function(message)
 	toastToken += 1
 	local token = toastToken
 	toastLabel.Text = message
@@ -658,6 +680,7 @@ local function restoreAll()
 	pcall(applyMovement)
 	pcall(applyFov)
 	pcall(applyZoom)
+	pcall(applyFreeze)
 	scale.Scale = settings.scale / 100
 end
 
@@ -698,7 +721,7 @@ UIS.InputEnded:Connect(function(input)
 	end
 end)
 
--- grid contents (22 features)
+-- grid contents (24 features)
 addSlider("Walk Speed", "walk", 16, 90, "", applyMovement)
 addSlider("Jump Power", "jump", 50, 150, "", function()
 	local humanoid = getHumanoid()
@@ -738,6 +761,9 @@ addButton("Rejoin", "same server", rejoin)
 addButton("Copy Job ID", "to clipboard", copyJobId)
 addButton("Reset Character", nil, resetCharacter)
 
+addToggle("Freeze", "freeze", applyFreeze)
+addButton("Copy Position", "to clipboard", copyPosition)
+
 addButton("Unlock FPS", "240 cap", unlockFps)
 addButton("Panic", "turn everything off", function()
 	restoreAll()
@@ -747,7 +773,7 @@ end)
 
 -- runtime
 RunService.Stepped:Connect(function()
-	if closed or not settings.noclip then return end
+	if not alive() or not settings.noclip then return end
 	local _, character = getHumanoid()
 	if not character then return end
 	for _, part in ipairs(character:GetDescendants()) do
@@ -756,13 +782,13 @@ RunService.Stepped:Connect(function()
 end)
 
 UIS.JumpRequest:Connect(function()
-	if closed or not settings.infjump then return end
+	if not alive() or not settings.infjump then return end
 	local humanoid = getHumanoid()
 	if humanoid then pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Jumping) end) end
 end)
 
 player.Idled:Connect(function()
-	if closed or not settings.antiafk then return end
+	if not alive() or not settings.antiafk then return end
 	pcall(function()
 		VirtualUser:CaptureController()
 		local camera = workspace.CurrentCamera
@@ -772,7 +798,7 @@ player.Idled:Connect(function()
 end)
 
 task.spawn(function()
-	while not closed do
+	while alive() do
 		task.wait(0.1)
 		if settings.autoclick then
 			pcall(function()
@@ -785,7 +811,7 @@ task.spawn(function()
 end)
 
 task.spawn(function()
-	while not closed do
+	while alive() do
 		task.wait(2)
 		pcall(applyHidePlayers)
 		pcall(applyHideAccessories)
@@ -793,7 +819,7 @@ task.spawn(function()
 end)
 
 task.spawn(function()
-	while not closed do
+	while alive() do
 		task.wait(20)
 		if settings.hideparticles then pcall(applyParticles) end
 	end
@@ -801,7 +827,7 @@ end)
 
 task.spawn(function()
 	local remaining = 600
-	while not closed do
+	while alive() do
 		task.wait(1)
 		if settings.autorejoin then
 			remaining -= 1
@@ -817,17 +843,18 @@ end)
 
 player.CharacterAdded:Connect(function()
 	task.wait(1.2)
-	if closed then return end
+	if not alive() then return end
 	pcall(applyMovement)
 	pcall(applyFov)
 	pcall(applyZoom)
 	pcall(applyHideAccessories)
+	pcall(applyFreeze)
 	if settings.fly then pcall(function() setFly(true) end) end
 end)
 
 task.spawn(function()
 	task.wait(1)
-	if closed then return end
+	if not alive() then return end
 	pcall(applyMovement)
 	pcall(applyFov)
 	pcall(applyZoom)
@@ -838,7 +865,7 @@ end)
 do
 	local frames, elapsed, fps = 0, 0, 0
 	RunService.RenderStepped:Connect(function(delta)
-		if closed then return end
+		if not alive() then return end
 		frames += 1
 		elapsed += delta
 		if elapsed >= 0.5 then
@@ -849,7 +876,7 @@ do
 
 	local started = os.clock()
 	task.spawn(function()
-		while not closed do
+		while alive() do
 			task.wait(0.5)
 			local ping = 0
 			pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
