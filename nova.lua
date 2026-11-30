@@ -1,7 +1,6 @@
 --[[
-	Nova BSS Utility
-	Standalone UI: 20 features in a 4x5 grid, no scrolling, per-account saved settings.
-	Load: loadstring(game:HttpGet(".../nova.lua?v=" .. os.time()))()
+	Nova BSS Utility - standalone UI, no Atlas dependency.
+	22 features in a fixed 4-column grid (no scrolling), per-account saved settings.
 ]]
 
 local Players = game:GetService("Players")
@@ -64,8 +63,6 @@ local function save()
 	end)
 end
 
--- ===== helpers =====
-
 local function corner(instance, radius)
 	local uiCorner = Instance.new("UICorner")
 	uiCorner.CornerRadius = UDim.new(0, radius)
@@ -95,8 +92,6 @@ local function label(parent, text, size, color, font)
 	return textLabel
 end
 
--- ===== features =====
-
 local function getHumanoid()
 	local character = player.Character
 	return character and character:FindFirstChildOfClass("Humanoid"), character
@@ -125,14 +120,12 @@ local function applyZoom()
 end
 
 local setFly
-
 do
 	local velocity, connection
 
 	function setFly(enabled)
 		if connection then connection:Disconnect(); connection = nil end
 		if velocity then velocity:Destroy(); velocity = nil end
-
 		if not enabled then return end
 
 		local _, character = getHumanoid()
@@ -278,7 +271,7 @@ local function unlockFps()
 	return ok and "fps cap 240" or "not supported"
 end
 
--- ===== ui =====
+-- ===== window =====
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "NovaUI"
@@ -294,12 +287,14 @@ if not parented or not gui.Parent then
 end
 if not gui.Parent then return end
 
+local WIDTH = 720
+local HEIGHT = 346
+
 local root = Instance.new("Frame")
 root.Name = "NovaRoot"
 root.BackgroundColor3 = BG
 root.BorderSizePixel = 0
-root.AnchorPoint = Vector2.new(0, 0)
-root.Size = UDim2.fromOffset(720, 302)
+root.Size = UDim2.fromOffset(WIDTH, HEIGHT)
 root.Parent = gui
 corner(root, 12)
 border(root, Color3.fromRGB(48, 58, 76))
@@ -309,7 +304,10 @@ scale.Scale = settings.scale / 100
 scale.Parent = root
 
 local viewport = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
-root.Position = UDim2.fromOffset(math.max(0, math.floor((viewport.X - 720) / 2)), math.max(0, math.floor((viewport.Y - 302) / 2)))
+root.Position = UDim2.fromOffset(
+	math.max(0, math.floor((viewport.X - WIDTH) / 2)),
+	math.max(0, math.floor((viewport.Y - HEIGHT) / 2))
+)
 
 -- header
 local header = Instance.new("Frame")
@@ -344,7 +342,7 @@ accentGradient.Parent = accentLine
 local dot = Instance.new("Frame")
 dot.BackgroundColor3 = ACCENT
 dot.BorderSizePixel = 0
-dot.Position = UDim2.fromOffset(16, 12)
+dot.Position = UDim2.fromOffset(16, 13)
 dot.Size = UDim2.fromOffset(14, 14)
 dot.Parent = root
 corner(dot, 4)
@@ -359,6 +357,8 @@ title.Size = UDim2.fromOffset(120, 16)
 local subtitle = label(root, "BSS UTILITY", 9, MUTED, Enum.Font.GothamBold)
 subtitle.Position = UDim2.fromOffset(38, 22)
 subtitle.Size = UDim2.fromOffset(120, 10)
+
+local closed = false
 
 local function headerButton(text, xOffset, onClick)
 	local button = Instance.new("TextButton")
@@ -379,29 +379,28 @@ local function headerButton(text, xOffset, onClick)
 	return button
 end
 
--- body grid
+-- body
 local body = Instance.new("Frame")
 body.Name = "Body"
 body.BackgroundTransparency = 1
 body.Position = UDim2.fromOffset(0, 40)
-body.Size = UDim2.new(1, 0, 0, 236)
+body.Size = UDim2.new(1, 0, 0, 280)
 body.Parent = root
 
-local padding = Instance.new("UIPadding")
-padding.PaddingTop = UDim.new(0, 12)
-padding.PaddingBottom = UDim.new(0, 12)
-padding.PaddingLeft = UDim.new(0, 12)
-padding.PaddingRight = UDim.new(0, 12)
-padding.Parent = body
+local holder = Instance.new("Frame")
+holder.BackgroundTransparency = 1
+holder.Position = UDim2.fromOffset(12, 12)
+holder.Size = UDim2.new(1, -24, 0, 256)
+holder.Parent = body
 
 local grid = Instance.new("UIGridLayout")
 grid.Name = "Grid"
 grid.CellSize = UDim2.fromOffset(168, 36)
 grid.CellPadding = UDim2.fromOffset(8, 8)
-grid.FillDirectionMaxCells = 4
 grid.FillDirection = Enum.FillDirection.Horizontal
+grid.FillDirectionMaxCells = 4
 grid.SortOrder = Enum.SortOrder.LayoutOrder
-grid.Parent = body
+grid.Parent = holder
 
 local cellIndex = 0
 local painters = {}
@@ -415,7 +414,7 @@ local function baseCell()
 	cell.BorderSizePixel = 0
 	cell.Text = ""
 	cell.ZIndex = 1
-	cell.Parent = body
+	cell.Parent = holder
 	corner(cell, 8)
 	border(cell)
 	return cell
@@ -427,21 +426,21 @@ local function addToggle(text, key, onChange)
 	local strip = Instance.new("Frame")
 	strip.BackgroundColor3 = MINT
 	strip.BorderSizePixel = 0
-	strip.Position = UDim2.new(0, 8, 0.5, -11)
+	strip.Position = UDim2.new(0, 9, 0.5, -11)
 	strip.Size = UDim2.fromOffset(3, 22)
 	strip.ZIndex = 2
 	strip.Parent = cell
 	corner(strip, 2)
 
 	local name = label(cell, text, 12, TEXT)
-	name.Position = UDim2.fromOffset(18, 0)
-	name.Size = UDim2.new(1, -60, 1, 0)
+	name.Position = UDim2.fromOffset(19, 0)
+	name.Size = UDim2.new(1, -62, 1, 0)
 	name.ZIndex = 2
 
 	local value = label(cell, "OFF", 10, MUTED, Enum.Font.GothamBold)
 	value.AnchorPoint = Vector2.new(1, 0.5)
 	value.Position = UDim2.new(1, -10, 0.5, 0)
-	value.Size = UDim2.fromOffset(42, 14)
+	value.Size = UDim2.fromOffset(44, 14)
 	value.TextXAlignment = Enum.TextXAlignment.Right
 	value.ZIndex = 2
 
@@ -485,13 +484,13 @@ local function addSlider(text, key, minValue, maxValue, suffix, onChange)
 
 	local name = label(cell, text, 12, TEXT)
 	name.Position = UDim2.fromOffset(10, 0)
-	name.Size = UDim2.new(1, -54, 1, 0)
+	name.Size = UDim2.new(1, -56, 1, 0)
 	name.ZIndex = 2
 
 	local value = label(cell, "0", 10, ACCENT, Enum.Font.GothamBold)
 	value.AnchorPoint = Vector2.new(1, 0.5)
 	value.Position = UDim2.new(1, -10, 0.5, 0)
-	value.Size = UDim2.fromOffset(46, 14)
+	value.Size = UDim2.fromOffset(48, 14)
 	value.TextXAlignment = Enum.TextXAlignment.Right
 	value.ZIndex = 2
 
@@ -540,16 +539,23 @@ local function addButton(text, hint, onClick)
 	local cell = baseCell()
 
 	local name = label(cell, text, 12, TEXT)
-	name.Position = UDim2.fromOffset(10, 0)
-	name.Size = UDim2.new(1, -34, 1, 0)
+	name.Position = UDim2.fromOffset(10, 4)
+	name.Size = UDim2.new(1, -34, 0, 16)
 	name.ZIndex = 2
 
-	local arrow = label(cell, "\u{203A}", 14, MUTED, Enum.Font.GothamBold)
+	local arrow = label(cell, ">", 14, MUTED, Enum.Font.GothamBold)
 	arrow.AnchorPoint = Vector2.new(1, 0.5)
 	arrow.Position = UDim2.new(1, -10, 0.5, 0)
 	arrow.Size = UDim2.fromOffset(16, 16)
 	arrow.TextXAlignment = Enum.TextXAlignment.Right
 	arrow.ZIndex = 2
+
+	if hint then
+		local tip = label(cell, hint, 9, MUTED, Enum.Font.Gotham)
+		tip.Position = UDim2.fromOffset(10, 21)
+		tip.Size = UDim2.new(1, -20, 0, 10)
+		tip.ZIndex = 2
+	end
 
 	cell.MouseEnter:Connect(function() cell.BackgroundColor3 = HOVER; arrow.TextColor3 = ACCENT end)
 	cell.MouseLeave:Connect(function() cell.BackgroundColor3 = CARD; arrow.TextColor3 = MUTED end)
@@ -557,29 +563,14 @@ local function addButton(text, hint, onClick)
 		local result = onClick()
 		if type(result) == "string" then toast(result) end
 	end)
-
-	if hint then
-		local tip = Instance.new("TextLabel")
-		tip.BackgroundTransparency = 1
-		tip.Text = hint
-		tip.TextSize = 8
-		tip.TextColor3 = MUTED
-		tip.Font = Enum.Font.Gotham
-		tip.TextXAlignment = Enum.TextXAlignment.Left
-		tip.Position = UDim2.fromOffset(10, 22)
-		tip.Size = UDim2.new(1, -20, 0, 10)
-		tip.ZIndex = 2
-		tip.Parent = cell
-	end
 end
 
--- ===== footer =====
-
+-- footer
 local footer = Instance.new("Frame")
 footer.Name = "Footer"
 footer.BackgroundColor3 = Color3.fromRGB(18, 22, 31)
 footer.BorderSizePixel = 0
-footer.Position = UDim2.fromOffset(0, 276)
+footer.Position = UDim2.fromOffset(0, 320)
 footer.Size = UDim2.new(1, 0, 0, 26)
 footer.Parent = root
 
@@ -597,15 +588,13 @@ versionLabel.Position = UDim2.new(1, 0, 0.5, 0)
 versionLabel.Size = UDim2.fromOffset(80, 12)
 versionLabel.TextXAlignment = Enum.TextXAlignment.Right
 
--- ===== toast =====
-
+-- toast
 local toastLabel = Instance.new("TextLabel")
 toastLabel.AnchorPoint = Vector2.new(0.5, 1)
 toastLabel.Position = UDim2.new(0.5, 0, 1, -16)
 toastLabel.Size = UDim2.fromOffset(300, 30)
 toastLabel.BackgroundColor3 = Color3.fromRGB(22, 27, 37)
 toastLabel.BorderSizePixel = 0
-.toastLabel = nil
 toastLabel.TextColor3 = TEXT
 toastLabel.TextSize = 12
 toastLabel.Font = Enum.Font.GothamMedium
@@ -627,19 +616,21 @@ function toast(message)
 	end)
 end
 
--- ===== window controls =====
-
+-- window controls
 local minimized = false
 local function setMinimized(state)
 	minimized = state
 	body.Visible = not state
 	footer.Visible = not state
-	root.Size = UDim2.fromOffset(720, state and 40 or 302)
+	root.Size = UDim2.fromOffset(WIDTH, state and 40 or HEIGHT)
 end
 
-headerButton("\u{2013}", -38, function() setMinimized(not minimized) end)
-headerButton("\u{00D7}", -12, function()
+headerButton("-", -64, function() setMinimized(not minimized) end)
+headerButton("x", -36, function()
+	closed = true
 	pcall(function() setFly(false) end)
+	pcall(function() applyFullbright(false) end)
+	pcall(function() applyParticles() end)
 	gui:Destroy()
 end)
 
@@ -666,8 +657,7 @@ UIS.InputEnded:Connect(function(input)
 	end
 end)
 
--- ===== populate grid =====
-
+-- grid contents (22 features)
 addSlider("Walk Speed", "walk", 16, 90, "", applyMovement)
 addSlider("Jump Power", "jump", 50, 150, "", function()
 	local humanoid = getHumanoid()
@@ -692,7 +682,7 @@ addToggle("Hide Players", "hideplayers", applyHidePlayers)
 
 addToggle("Hide Particles", "hideparticles", applyParticles)
 addToggle("Hide Accessories", "hideaccess", applyHideAccessories)
-addSlider("Field of View", "fov", 40, 110, "\u{00B0}", applyFov)
+addSlider("Field of View", "fov", 40, 110, "", applyFov)
 addSlider("Camera Zoom", "zoom", 8, 50, "", applyZoom)
 
 addSlider("UI Scale", "scale", 80, 120, "%", function(value)
@@ -704,7 +694,7 @@ addToggle("Auto Rejoin", "autorejoin", nil)
 
 addButton("Server Hop", "lowest player server", serverHop)
 addButton("Rejoin", "same server", rejoin)
-addButton("Copy Job ID", "clipboard", copyJobId)
+addButton("Copy Job ID", "to clipboard", copyJobId)
 addButton("Reset Character", nil, resetCharacter)
 
 addButton("Unlock FPS", "240 cap", unlockFps)
@@ -724,10 +714,9 @@ addButton("Panic", "turn everything off", function()
 	return "all features off"
 end)
 
--- ===== runtime loops =====
-
+-- runtime
 RunService.Stepped:Connect(function()
-	if not settings.noclip then return end
+	if closed or not settings.noclip then return end
 	local _, character = getHumanoid()
 	if not character then return end
 	for _, part in ipairs(character:GetDescendants()) do
@@ -736,13 +725,13 @@ RunService.Stepped:Connect(function()
 end)
 
 UIS.JumpRequest:Connect(function()
-	if not settings.infjump then return end
+	if closed or not settings.infjump then return end
 	local humanoid = getHumanoid()
 	if humanoid then pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Jumping) end) end
 end)
 
 player.Idled:Connect(function()
-	if not settings.antiafk then return end
+	if closed or not settings.antiafk then return end
 	pcall(function()
 		VirtualUser:CaptureController()
 		VirtualUser:ClickButton2(Vector2.new(0, 0))
@@ -750,7 +739,7 @@ player.Idled:Connect(function()
 end)
 
 task.spawn(function()
-	while true do
+	while not closed do
 		task.wait(0.1)
 		if settings.autoclick then
 			pcall(function() VirtualUser:ClickButton1(Vector2.new(0, 0)) end)
@@ -759,17 +748,23 @@ task.spawn(function()
 end)
 
 task.spawn(function()
-	while true do
+	while not closed do
 		task.wait(2)
 		pcall(applyHidePlayers)
 		pcall(applyHideAccessories)
-		pcall(applyParticles)
+	end
+end)
+
+task.spawn(function()
+	while not closed do
+		task.wait(5)
+		if settings.hideparticles then pcall(applyParticles) end
 	end
 end)
 
 task.spawn(function()
 	local remaining = 600
-	while true do
+	while not closed do
 		task.wait(1)
 		if settings.autorejoin then
 			remaining -= 1
@@ -785,6 +780,7 @@ end)
 
 player.CharacterAdded:Connect(function()
 	task.wait(1.2)
+	if closed then return end
 	pcall(applyMovement)
 	pcall(applyFov)
 	pcall(applyZoom)
@@ -794,14 +790,14 @@ end)
 
 task.spawn(function()
 	task.wait(1)
+	if closed then return end
 	pcall(applyMovement)
 	pcall(applyFov)
 	pcall(applyZoom)
 	pcall(applyFullbright, settings.fullbright)
 end)
 
--- ===== footer stats =====
-
+-- footer stats
 do
 	local frames, elapsed, fps = 0, 0, 0
 	RunService.RenderStepped:Connect(function(delta)
@@ -815,7 +811,7 @@ do
 
 	local started = os.clock()
 	task.spawn(function()
-		while true do
+		while not closed do
 			task.wait(0.5)
 			local ping = 0
 			pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
@@ -825,4 +821,4 @@ do
 	end)
 end
 
-toast("Nova loaded")
+toast("Nova loaded " .. tostring(settings.walk))
