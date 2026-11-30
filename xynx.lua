@@ -259,8 +259,8 @@ local THEME_PATCHES = {
 	{ "search.Size = UDim2.new(0, 225, 0, 34)", "search.Size = UDim2.new(0, 168, 0, 28)" },
 	{ "searchtextbox.Size = UDim2.new(0, 176, 0, 34)", "searchtextbox.Size = UDim2.new(0, 128, 0, 28)" },
 	{ "searchtextbox.TextSize = 22", "searchtextbox.TextSize = 14" },
-	{ "title.Position = UDim2.new(0.389000326, 0, 0.0351027399, 0)", "title.Position = UDim2.new(0, 84, 0, 14)" },
-	{ "title.Size = UDim2.new(0, 400, 0, 15)", "title.Size = UDim2.new(0, 104, 0, 22)" },
+	{ "title.Position = UDim2.new(0.389000326, 0, 0.0351027399, 0)", "title.Position = UDim2.new(0, 84, 0, 12)" },
+	{ "title.Size = UDim2.new(0, 400, 0, 15)", "title.Size = UDim2.new(0, 104, 0, 26)" },
 	{ "title.TextSize = 28", "title.TextSize = 20" },
 	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Position = UDim2.new(0, 22, 0, 16)\n    buttons.Size = UDim2.new(0, 46, 0, 18)" },
 	{ "ull_3.Padding = UDim.new(0, 10)", "ull_3.Padding = UDim.new(0, 8)" },
@@ -297,7 +297,7 @@ local THEME_PATCHES = {
 	{ "TextButton.Position = UDim2.new(0, 1, 0, 1)", "TextButton.Position = UDim2.new(0, 2, 0, 2)" },
 	{ "TextButton:TweenPosition(UDim2.new(0,1,0,1)", "TextButton:TweenPosition(UDim2.new(0,2,0,2)" },
 	{ "Frame.Position = UDim2.new(0.832535863, 0, 0.0270270277, 0)", "Frame.Position = UDim2.new(0, 274, 0, 3)" },
-	{ "            dragging = true\n            dragStart = input.Position\n            startPos = main.Position", "            local topX = input.Position.X - main.AbsolutePosition.X\n            local topY = input.Position.Y - main.AbsolutePosition.Y\n            if topY > 40 or topX < 80 then return end\n            dragging = true\n            dragStart = input.Position\n            startPos = main.Position" },
+	{ "            dragging = true\n            dragStart = input.Position\n            startPos = main.Position", "            local topX = input.Position.X - main.AbsolutePosition.X\n            local topY = input.Position.Y - main.AbsolutePosition.Y\n            if topY > 40 or topX < 80 then return end\n            if topX >= 244 and topX <= 572 and topY >= 6 then return end\n            dragging = true\n            dragStart = input.Position\n            startPos = main.Position" },
 	{ "        minimize.MouseButton1Click:Connect(function()\n            window:ToggleVisible()\n        end)", "        minimize.MouseButton1Click:Connect(function()\n            if _G.XYNX_HIDE then _G.XYNX_HIDE() end\n        end)" },
 	{ "        workareamain.Parent = workarea", "        workareamain.Parent = workarea\n\n        local xynxTag = Instance.new('StringValue')\n        xynxTag.Name = 'xynxSection'\n        xynxTag.Value = name\n        xynxTag.Parent = workareamain" },
 	{ "    if dosplash then", "    _G.XYNX_GUI = scrgui\n\n    if dosplash then" },
@@ -531,6 +531,7 @@ local function buildTopTabs(area, tabs)
 				item.Visible = i == index
 			end
 		end
+		pcall(function() area.CanvasPosition = Vector2.new(0, 0) end)
 		paint()
 	end
 
@@ -657,7 +658,7 @@ movement:Select()
 -- ===== window buttons =====
 
 local function libraryGui()
-	if gui and gui.Parent then return gui end
+	if gui then return gui end
 	local parent = guiParent()
 	return parent:FindFirstChild("ScreenGui")
 end
