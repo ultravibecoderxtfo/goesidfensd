@@ -2,8 +2,9 @@
 	xynx - Apple Library (GhostDuckyy/UI-Libraries, Apple Library by GoHamzaOfficial).
 	The upstream source is fetched at load time and patched in memory: grey palette,
 	smaller metrics, top-bar-only dragging, and red/yellow/green window buttons.
-	This file adds the snake splash, the on-demand launcher icon, the feature list and
-	top tabs inside every side tab.
+	This file is the front end for the Bee Swarm engine: every Atlas tab, section and
+	control is rebuilt in xynx, and the engine's own Drawing window is removed.
+	Execute it after the Bee Swarm script.
 ]]
 
 local Players = game:GetService("Players")
@@ -12,9 +13,27 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local E
+local H
+
+if _G.XYNX_F1 then pcall(function() _G.XYNX_F1:Disconnect() end) end
+if _G.XYNX_KEY then pcall(function() _G.XYNX_KEY:Disconnect() end) end
+_G.XYNX_F1 = nil
+_G.XYNX_KEY = nil
 local LIB_URL = "https://raw.githubusercontent.com/GhostDuckyy/UI-Libraries/558f55b7e9ba04a62b638fcbe17d0b8fc8343f54/Apple%20Library/source.lua"
 local SNAKE_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/snake.b64"
 local NONCE = tostring(os.time()) .. tostring(math.random(1000, 9999))
+local CONTROLS_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/xynx_controls.lua"
+local ATLAS_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/xynx_atlas.lua"
+
+local function fetchPart(url, minimum)
+	for _ = 1, 40 do
+		local ok, data = pcall(function() return game:HttpGet(url .. "?v=" .. NONCE) end)
+		if ok and type(data) == "string" and #data >= minimum then return data end
+		task.wait(0.05)
+	end
+	return nil
+end
 
 local function corner(instance, radius)
 	local uiCorner = Instance.new("UICorner")
@@ -305,112 +324,18 @@ local THEME_PATCHES = {
 	{ "scrgui:Destroy()", "if _G.XYNX_UNLOAD then _G.XYNX_UNLOAD() end" },
 }
 
-local SLIDER_ELEMENT = [==[
-        function sec:Slider(name, minimum, maximum, default, callback)
-            minimum = tonumber(minimum) or 0
-            maximum = tonumber(maximum) or 100
-            if maximum <= minimum then maximum = minimum + 1 end
-            local value = math.clamp(tonumber(default) or minimum, minimum, maximum)
-
-            local row = Instance.new("TextButton")
-            row.Name = "slider"
-            row.Parent = workareamain
-            row.BackgroundColor3 = Color3.fromRGB(198, 198, 203)
-            row.BackgroundTransparency = 1
-            row.BorderSizePixel = 2
-            row.Size = UDim2.new(0, 320, 0, 30)
-            row.Text = ""
-            row.AutoButtonColor = false
-
-            local sliderlabel = Instance.new("TextLabel")
-            sliderlabel.Parent = row
-            sliderlabel.BackgroundTransparency = 1
-            sliderlabel.Position = UDim2.new(0, 0, 0, -2)
-            sliderlabel.Size = UDim2.new(0, 214, 0, 16)
-            sliderlabel.Font = Enum.Font.Gotham
-            sliderlabel.TextColor3 = Color3.fromRGB(64, 64, 68)
-            sliderlabel.TextSize = 13
-            sliderlabel.TextXAlignment = Enum.TextXAlignment.Left
-            sliderlabel.Text = name
-
-            local valuelabel = Instance.new("TextLabel")
-            valuelabel.Parent = row
-            valuelabel.AnchorPoint = Vector2.new(1, 0)
-            valuelabel.BackgroundTransparency = 1
-            valuelabel.Position = UDim2.new(1, 0, 0, -2)
-            valuelabel.Size = UDim2.new(0, 90, 0, 16)
-            valuelabel.Font = Enum.Font.GothamMedium
-            valuelabel.TextColor3 = Color3.fromRGB(38, 38, 41)
-            valuelabel.TextSize = 12
-            valuelabel.TextXAlignment = Enum.TextXAlignment.Right
-            valuelabel.Text = tostring(math.floor(value))
-
-            local track = Instance.new("Frame")
-            track.Parent = row
-            track.BackgroundColor3 = Color3.fromRGB(176, 176, 181)
-            track.BorderSizePixel = 0
-            track.Position = UDim2.new(0, 0, 0, 21)
-            track.Size = UDim2.new(1, 0, 0, 3)
-            local trackcorner = Instance.new("UICorner")
-            trackcorner.CornerRadius = UDim.new(1, 0)
-            trackcorner.Parent = track
-
-            local fill = Instance.new("Frame")
-            fill.Parent = track
-            fill.BackgroundColor3 = Color3.fromRGB(64, 64, 68)
-            fill.BorderSizePixel = 0
-            fill.Size = UDim2.new((value - minimum) / (maximum - minimum), 0, 1, 0)
-            local fillcorner = Instance.new("UICorner")
-            fillcorner.CornerRadius = UDim.new(1, 0)
-            fillcorner.Parent = fill
-
-            local knob = Instance.new("Frame")
-            knob.Parent = track
-            knob.AnchorPoint = Vector2.new(0.5, 0.5)
-            knob.BackgroundColor3 = Color3.fromRGB(52, 52, 56)
-            knob.BorderSizePixel = 0
-            knob.Position = UDim2.new((value - minimum) / (maximum - minimum), 0, 0.5, 0)
-            knob.Size = UDim2.new(0, 9, 0, 9)
-            local knobcorner = Instance.new("UICorner")
-            knobcorner.CornerRadius = UDim.new(1, 0)
-            knobcorner.Parent = knob
-
-            local dragging = false
-            local function apply(x)
-                local relative = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-                value = math.clamp(math.floor(minimum + (maximum - minimum) * relative + 0.5), minimum, maximum)
-                local alpha = (value - minimum) / (maximum - minimum)
-                valuelabel.Text = tostring(math.floor(value))
-                fill.Size = UDim2.new(alpha, 0, 1, 0)
-                knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-                if callback then callback(value) end
-            end
-
-            row.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    dragging = true
-                    apply(input.Position.X)
-                end
-            end)
-            game:GetService("UserInputService").InputChanged:Connect(function(input)
-                if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                    apply(input.Position.X)
-                end
-            end)
-            game:GetService("UserInputService").InputEnded:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    dragging = false
-                end
-            end)
-        end
-]==]
+local CONTROLS_ELEMENT = fetchPart(CONTROLS_URL, 8000)
+if not CONTROLS_ELEMENT then
+	fail("control layer download failed")
+	return
+end
 
 local function patchLibrary(text)
 	local anchor = "        function sec:TextField(name, placeholder, callback)"
 	if not string.find(text, anchor, 1, true) then
 		return nil, "slider anchor missing"
 	end
-	text = replacePlain(text, anchor, SLIDER_ELEMENT .. "\n\n" .. anchor)
+	text = replacePlain(text, anchor, CONTROLS_ELEMENT .. "\n\n" .. anchor)
 	for _, patch in ipairs(THEME_PATCHES) do
 		if not string.find(text, patch[1], 1, true) then
 			return nil, "unexpected library source: " .. patch[1]
@@ -458,7 +383,59 @@ if not okLibrary or type(library) ~= "table" or type(library.init) ~= "function"
 	return
 end
 
+-- The Atlas engine has to be live before the rows can be built: field names,
+-- furniture and quest givers all come from it. Wait for it while the snake
+-- splash is still up, then remove its own window so only xynx is left.
+local adoptedBefore = rawget(_G, "XYNX_ADOPTED_ENGINE")
+for _ = 1, 200 do
+	E = rawget(_G, "__lolcatEngine")
+	if type(E) == "table" and type(E.S) == "table" then break end
+	E = nil
+	percent.Text = "waiting for Bee Swarm"
+	task.wait(0.1)
+end
+if E == nil then
+	fail("Bee Swarm not detected - execute the Bee Swarm script first")
+	return
+end
+setProgress(96)
+
+H = rawget(_G, "__lolcatHoney")
+
+if adoptedBefore ~= E then
+	-- its config load is scheduled just after the window appears; let that
+	-- land first so the switches start on the values the engine is using
+	task.wait(1)
+	local oldUI = rawget(_G, "__lolcatUI")
+	for _ = 1, 20 do
+		if type(oldUI) == "table" then break end
+		oldUI = rawget(_G, "__lolcatUI")
+		task.wait(0.1)
+	end
+	if type(oldUI) == "table" then
+		-- its menu loop pauses features whenever its window reads as open.
+		-- Destroy the drawings, then pin the read to closed so the engine
+		-- keeps running without the old panel.
+		if type(oldUI.IsOpen) == "function" then
+			oldUI.IsOpen = function() return false end
+		end
+		pcall(function() oldUI:Destroy() end)
+		pcall(function() rawset(_G, "__lolcatUI", nil) end)
+	end
+	pcall(function() E.setFeaturesActive(true) end)
+	pcall(function() E.setUiOpen(false) end)
+	pcall(function()
+		E.consoleAlwaysOn = false
+		E.consoleWanted = false
+		if E.consoleWin then E.consoleWin.Visible = false end
+	end)
+	rawset(_G, "XYNX_ADOPTED_ENGINE", E)
+	-- give the engine one beat to settle after its UI is gone
+	task.wait(0.2)
+end
+
 _G.XYNX_GUI = nil
+_G.XYNX_LIVE = {}
 
 local okWindow, window = pcall(function() return library:init("xynx", false, nil, true) end)
 if not okWindow or type(window) ~= "table" then
@@ -477,8 +454,6 @@ setProgress(97)
 
 local mainFrame = gui and gui:FindFirstChild("main")
 local workarea = mainFrame and mainFrame:FindFirstChild("workarea")
-
-local function stub() end
 
 local function areaFor(name)
 	if not workarea then return nil end
@@ -594,66 +569,31 @@ local function makeSection(name, tabDefs)
 	return sec
 end
 
-local movement = makeSection("Movement", {
-	{ label = "Speed", build = function(sec)
-		sec:Slider("Walk Speed", 16, 100, 16)
-		sec:Slider("Jump Power", 50, 150, 50)
-		sec:Slider("Fly Speed", 20, 120, 50)
-	end },
-	{ label = "Camera", build = function(sec)
-		sec:Slider("Field of View", 40, 110, 70)
-		sec:Slider("Camera Zoom", 8, 50, 20)
-	end },
-	{ label = "Toggles", build = function(sec)
-		sec:Switch("Fly", false, stub)
-		sec:Switch("Infinite Jump", false, stub)
-		sec:Switch("Noclip", false, stub)
-		sec:Switch("Freeze", false, stub)
-	end },
-})
+-- ===== Bee Swarm tabs =====
 
-local visuals = makeSection("Visuals", {
-	{ label = "Lighting", build = function(sec)
-		sec:Switch("Fullbright", false, stub)
-	end },
-	{ label = "Players", build = function(sec)
-		sec:Switch("Hide Players", false, stub)
-		sec:Switch("Hide Accessories", false, stub)
-	end },
-	{ label = "Effects", build = function(sec)
-		sec:Switch("Hide Particles", false, stub)
-	end },
-})
+local atlasSource = fetchPart(ATLAS_URL, 8000)
+if not atlasSource then
+	fail("Atlas tab download failed")
+	return
+end
 
-local automation = makeSection("Automation", {
-	{ label = "Clicks", build = function(sec)
-		sec:Switch("Auto Clicker", false, stub)
-	end },
-	{ label = "Sessions", build = function(sec)
-		sec:Switch("Auto Rejoin", false, stub)
-		sec:Switch("Server Hop", false, stub)
-		sec:Switch("Rejoin", false, stub)
-	end },
-	{ label = "Idle", build = function(sec)
-		sec:Switch("Anti AFK", false, stub)
-	end },
-})
+local atlasChunk, atlasError = loadstring("return function(makeSection, E, H)\n" .. atlasSource .. "\nend")
+if not atlasChunk then
+	fail("Atlas tab compile error: " .. tostring(atlasError))
+	return
+end
 
-local utility = makeSection("Utility", {
-	{ label = "Tools", build = function(sec)
-		sec:Switch("Copy Job ID", false, stub)
-		sec:Switch("Copy Position", false, stub)
-		sec:Switch("Unlock FPS", false, stub)
-	end },
-	{ label = "Character", build = function(sec)
-		sec:Switch("Reset Character", false, stub)
-	end },
-	{ label = "Danger", build = function(sec)
-		sec:Switch("Panic", false, stub)
-	end },
-})
+local okAtlas, buildAtlas = pcall(atlasChunk)
+if not okAtlas or type(buildAtlas) ~= "function" then
+	fail("Atlas tab error: " .. tostring(buildAtlas))
+	return
+end
 
-movement:Select()
+local okTabs, tabError = pcall(buildAtlas, makeSection, E, H)
+if not okTabs then
+	fail("Atlas tabs: " .. tostring(tabError))
+	return
+end
 
 -- ===== window buttons =====
 
@@ -776,6 +716,20 @@ local function showIcon()
 end
 
 local function unload()
+	_G.XYNX_LIVE_TOKEN = nil
+	if _G.XYNX_F1 then pcall(function() _G.XYNX_F1:Disconnect() end) end
+	if _G.XYNX_KEY then pcall(function() _G.XYNX_KEY:Disconnect() end) end
+	_G.XYNX_F1 = nil
+	_G.XYNX_KEY = nil
+	pcall(function()
+		local popup = _G.XYNX_POPUP
+		if popup then popup:Destroy() end
+	end)
+	_G.XYNX_POPUP = nil
+	pcall(function() if E then E.setFeaturesActive(false) end end)
+	pcall(function() if E then E.setUiOpen(false) end end)
+	pcall(function() if E then E.stopTravel() end end)
+	pcall(function() if E then E.shutdown() end end)
 	pcall(function()
 		local gui = libraryGui()
 		if gui then gui:Destroy() end
@@ -799,5 +753,21 @@ end
 
 _G.XYNX_UNLOAD = unload
 
+-- RightShift opens and closes the window, including from the launcher icon.
+_G.XYNX_KEY = UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode ~= Enum.KeyCode.RightShift then return end
+	if UIS.GetFocusedTextBox and UIS:GetFocusedTextBox() then return end
+	local gui = libraryGui()
+	if not gui or not gui.Parent then return end
+	if uiHidden then
+		uiHidden = false
+		if iconGui then iconGui.Enabled = false end
+		pcall(function() window:ToggleVisible() end)
+	else
+		_G.XYNX_HIDE()
+	end
+end)
+
 finishLoad()
-notify("xynx loaded")
+notify("xynx loaded - RightShift opens and closes it")
