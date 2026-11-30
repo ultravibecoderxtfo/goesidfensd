@@ -266,7 +266,7 @@
                 local list = selectionList()
                 local text
                 if #list == 0 then
-                    text = "All enabled"
+                    text = "None"
                 elseif #list <= 2 then
                     text = table.concat(list, ", ")
                 else
@@ -456,4 +456,17 @@
                 label.Text = tostring(fn)
             end
             return label
+        end
+
+        function sec:Button(name, callback)
+            local row = xynxRow("TextButton", "button", 24)
+            row.Text = tostring(name or "")
+            row.Font = xynxFontMedium
+            row.TextColor3 = xynxInk
+            row.TextSize = 11
+            row.TextXAlignment = Enum.TextXAlignment.Left
+            row.MouseButton1Click:Connect(function()
+                if callback then callback() end
+            end)
+            return row
         end
