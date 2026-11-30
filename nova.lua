@@ -51,6 +51,17 @@ pcall(function()
 	end
 end)
 
+do
+	local limits = {
+		walk = { 16, 90 }, jump = { 50, 150 }, fov = { 40, 110 },
+		zoom = { 8, 50 }, flyspeed = { 20, 120 }, scale = { 80, 120 },
+	}
+	for key, range in pairs(limits) do
+		local value = tonumber(settings[key]) or DEFAULTS[key]
+		settings[key] = math.clamp(value, range[1], range[2])
+	end
+end
+
 local saveToken = 0
 local function save()
 	saveToken += 1
@@ -188,11 +199,6 @@ local function applyHidePlayers()
 			end
 		end
 	end
-	if player.Character then
-		for _, part in ipairs(player.Character:GetDescendants()) do
-			if part:IsA("BasePart") then pcall(function() part.LocalTransparencyModifier = 0 end) end
-		end
-	end
 end
 
 local function applyHideAccessories()
@@ -251,8 +257,8 @@ local function serverHop()
 end
 
 local function rejoin()
-	pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
-	return "rejoining"
+	local ok = pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+	return ok and "rejoining" or "rejoin failed"
 end
 
 local function resetCharacter()
@@ -262,8 +268,8 @@ local function resetCharacter()
 end
 
 local function copyJobId()
-	pcall(function() setclipboard(tostring(game.JobId)) end)
-	return "job id copied"
+	local ok = pcall(function() setclipboard(tostring(game.JobId)) end)
+	return ok and "job id copied" or "clipboard unavailable"
 end
 
 local function unlockFps()
@@ -272,6 +278,20 @@ local function unlockFps()
 end
 
 -- ===== window =====
+
+pcall(function()
+	local containers = {}
+	local okHidden, hidden = pcall(function() return gethui and gethui() or nil end)
+	if okHidden and hidden then table.insert(containers, hidden) end
+	local okCore, coreGui = pcall(function() return game:GetService("CoreGui") end)
+	if okCore and coreGui then table.insert(containers, coreGui) end
+	local playerGui = player:FindFirstChild("PlayerGui")
+	if playerGui then table.insert(containers, playerGui) end
+	for _, container in ipairs(containers) do
+		local old = container:FindFirstChild("NovaUI")
+		if old then old:Destroy() end
+	end
+end)
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "NovaUI"
@@ -296,6 +316,7 @@ root.BackgroundColor3 = BG
 root.BorderSizePixel = 0
 root.Size = UDim2.fromOffset(WIDTH, HEIGHT)
 root.Parent = gui
+root.ClipsDescendants = true
 corner(root, 12)
 border(root, Color3.fromRGB(48, 58, 76))
 
@@ -617,20 +638,38 @@ function toast(message)
 end
 
 -- window controls
-local minimized = false
+local function restoreAll()
+	for key, value in pairs(DEFAULTS) do settings[key] = value end
+	pcall(function() setFly(false) end)
+	pcall(function() applyFullbright(false) end)
+	pcall(function() applyParticles() end)
+	for _, paint in ipairs(painters) do pcall(paint) end
+	local _, character = getHumanoid()
+	if character then
+		for _, part in ipairs(character:GetDescendants()) do
+			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+				pcall(function() part.CanCollide = true end)
+			end
+		end
+	end
+	pcall(applyHidePlayers)
+	pcall(applyHideAccessories)
+	pcall(applyMovement)
+	pcall(applyFov)
+	pcall(applyZoom)
+	scale.Scale = settings.scale / 100
+end
+
 local function setMinimized(state)
-	minimized = state
 	body.Visible = not state
 	footer.Visible = not state
 	root.Size = UDim2.fromOffset(WIDTH, state and 40 or HEIGHT)
 end
 
-headerButton("-", -64, function() setMinimized(not minimized) end)
+headerButton("-", -64, function() setMinimized(body.Visible) end)
 headerButton("x", -36, function()
 	closed = true
-	pcall(function() setFly(false) end)
-	pcall(function() applyFullbright(false) end)
-	pcall(function() applyParticles() end)
+	restoreAll()
 	gui:Destroy()
 end)
 
@@ -699,17 +738,7 @@ addButton("Reset Character", nil, resetCharacter)
 
 addButton("Unlock FPS", "240 cap", unlockFps)
 addButton("Panic", "turn everything off", function()
-	setFly(false)
-	for key, value in pairs(DEFAULTS) do settings[key] = value end
-	for _, paint in ipairs(painters) do pcall(paint) end
-	applyMovement()
-	applyFov()
-	applyZoom()
-	applyFullbright(false)
-	applyHidePlayers()
-	applyHideAccessories()
-	applyParticles()
-	scale.Scale = settings.scale / 100
+	restoreAll()
 	save()
 	return "all features off"
 end)
@@ -742,7 +771,11 @@ task.spawn(function()
 	while not closed do
 		task.wait(0.1)
 		if settings.autoclick then
-			pcall(function() VirtualUser:ClickButton1(Vector2.new(0, 0)) end)
+			pcall(function()
+				local camera = workspace.CurrentCamera
+				local size = camera and camera.ViewportSize or Vector2.new(1280, 720)
+				VirtualUser:ClickButton1(Vector2.new(size.X - 40, size.Y - 40))
+			end)
 		end
 	end
 end)
@@ -757,7 +790,7 @@ end)
 
 task.spawn(function()
 	while not closed do
-		task.wait(5)
+		task.wait(20)
 		if settings.hideparticles then pcall(applyParticles) end
 	end
 end)
@@ -801,6 +834,7 @@ end)
 do
 	local frames, elapsed, fps = 0, 0, 0
 	RunService.RenderStepped:Connect(function(delta)
+		if closed then return end
 		frames += 1
 		elapsed += delta
 		if elapsed >= 0.5 then
@@ -821,4 +855,4 @@ do
 	end)
 end
 
-toast("Nova loaded " .. tostring(settings.walk))
+toast("Nova loaded")
