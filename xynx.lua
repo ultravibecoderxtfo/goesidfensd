@@ -2,8 +2,7 @@
 	xynx - Apple Library (GhostDuckyy/UI-Libraries, Apple Library by GoHamzaOfficial).
 	The upstream source is fetched at load time and patched in memory: grey palette,
 	smaller metrics, top-bar-only dragging, and red/yellow/green window buttons.
-	This file adds the snake splash, the on-demand launcher icon and placeholder
-	feature buttons (no feature logic yet).
+	This file adds the snake splash, the on-demand launcher icon and the feature list.
 ]]
 
 local Players = game:GetService("Players")
@@ -15,8 +14,6 @@ local player = Players.LocalPlayer
 local LIB_URL = "https://raw.githubusercontent.com/GhostDuckyy/UI-Libraries/558f55b7e9ba04a62b638fcbe17d0b8fc8343f54/Apple%20Library/source.lua"
 local SNAKE_URL = "https://raw.githubusercontent.com/ultravibecoderxtfo/goesidfensd/main/snake.b64"
 local NONCE = tostring(os.time()) .. tostring(math.random(1000, 9999))
-
-local GREY_MUTED = Color3.fromRGB(150, 150, 156)
 
 local function corner(instance, radius)
 	local uiCorner = Instance.new("UICorner")
@@ -105,7 +102,7 @@ local function snakeVisual(parent, size)
 	ring.BackgroundTransparency = 1
 	ring.Parent = parent
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(220, 220, 225)
+	stroke.Color = Color3.fromRGB(50, 50, 54)
 	stroke.Thickness = 2
 	stroke.Parent = ring
 	corner(ring, 99)
@@ -114,7 +111,7 @@ local function snakeVisual(parent, size)
 	head.AnchorPoint = Vector2.new(0.5, 0.5)
 	head.Position = UDim2.fromScale(0.92, 0.5)
 	head.Size = UDim2.fromOffset(size * 0.16, size * 0.1)
-	head.BackgroundColor3 = Color3.fromRGB(220, 220, 225)
+	head.BackgroundColor3 = Color3.fromRGB(50, 50, 54)
 	head.BorderSizePixel = 0
 	head.Parent = ring
 	corner(head, 4)
@@ -143,7 +140,7 @@ card.Name = "Card"
 card.AnchorPoint = Vector2.new(0.5, 0.5)
 card.Position = UDim2.fromScale(0.5, 0.5)
 card.Size = UDim2.fromOffset(190, 150)
-card.BackgroundColor3 = Color3.fromRGB(28, 28, 31)
+card.BackgroundColor3 = Color3.fromRGB(246, 246, 248)
 card.BorderSizePixel = 0
 card.Parent = loaderGui
 corner(card, 12)
@@ -162,7 +159,7 @@ track.Name = "Track"
 track.AnchorPoint = Vector2.new(0.5, 0)
 track.Position = UDim2.new(0.5, 0, 0, 114)
 track.Size = UDim2.fromOffset(120, 4)
-track.BackgroundColor3 = Color3.fromRGB(64, 64, 68)
+track.BackgroundColor3 = Color3.fromRGB(214, 214, 218)
 track.BorderSizePixel = 0
 track.ClipsDescendants = true
 track.Parent = card
@@ -171,7 +168,7 @@ corner(track, 99)
 local fill = Instance.new("Frame")
 fill.Name = "Fill"
 fill.Size = UDim2.fromScale(0, 1)
-fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+fill.BackgroundColor3 = Color3.fromRGB(52, 52, 56)
 fill.BorderSizePixel = 0
 fill.Parent = track
 corner(fill, 99)
@@ -183,7 +180,7 @@ percent.Size = UDim2.fromOffset(120, 14)
 percent.BackgroundTransparency = 1
 percent.Font = Enum.Font.Gotham
 percent.Text = "0%"
-percent.TextColor3 = GREY_MUTED
+percent.TextColor3 = Color3.fromRGB(96, 96, 100)
 percent.TextSize = 10
 percent.Parent = card
 
@@ -245,12 +242,12 @@ local function replacePlain(text, needle, replacement)
 end
 
 local THEME_PATCHES = {
-	{ "Color3.fromRGB(255, 255, 255)", "Color3.fromRGB(228, 228, 231)" },
+	{ "Color3.fromRGB(255, 255, 255)", "Color3.fromRGB(198, 198, 203)" },
 	{ "Color3.fromRGB(0, 0, 0)", "Color3.fromRGB(38, 38, 41)" },
 	{ "Color3.fromRGB(95, 95, 95)", "Color3.fromRGB(78, 78, 82)" },
 	{ "Color3.fromRGB(21, 103, 251)", "Color3.fromRGB(104, 104, 109)" },
-	{ "Color3.fromRGB(216, 216, 216)", "Color3.fromRGB(198, 198, 202)" },
-	{ "Color3.fromRGB(240, 240, 240)", "Color3.fromRGB(214, 214, 218)" },
+	{ "Color3.fromRGB(216, 216, 216)", "Color3.fromRGB(176, 176, 181)" },
+	{ "Color3.fromRGB(240, 240, 240)", "Color3.fromRGB(186, 186, 191)" },
 	{ "main.Size = UDim2.new(0, 721, 0, 584)", "main.Size = UDim2.new(0, 620, 0, 500)" },
 	{ "workarea.Position = UDim2.new(0.36403501, 0, 0, 0)", "workarea.Position = UDim2.new(0, 196, 0, 0)" },
 	{ "workarea.Size = UDim2.new(0, 458, 0, 584)", "workarea.Size = UDim2.new(0, 424, 0, 500)" },
@@ -263,10 +260,10 @@ local THEME_PATCHES = {
 	{ "title.Position = UDim2.new(0.389000326, 0, 0.0351027399, 0)", "title.Position = UDim2.new(0, 214, 0, 12)" },
 	{ "title.Size = UDim2.new(0, 400, 0, 15)", "title.Size = UDim2.new(0, 340, 0, 22)" },
 	{ "title.TextSize = 28", "title.TextSize = 20" },
-	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Size = UDim2.new(0, 64, 0, 24)" },
-	{ "close.Size = UDim2.new(0, 16, 0, 16)", "close.Size = UDim2.new(0, 12, 0, 12)" },
-	{ "minimize.Size = UDim2.new(0, 16, 0, 16)", "minimize.Size = UDim2.new(0, 12, 0, 12)" },
-	{ "resize.Size = UDim2.new(0, 16, 0, 16)", "resize.Size = UDim2.new(0, 12, 0, 12)" },
+	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Size = UDim2.new(0, 56, 0, 18)" },
+	{ "close.Size = UDim2.new(0, 16, 0, 16)", "close.Size = UDim2.new(0, 10, 0, 10)" },
+	{ "minimize.Size = UDim2.new(0, 16, 0, 16)", "minimize.Size = UDim2.new(0, 10, 0, 10)" },
+	{ "resize.Size = UDim2.new(0, 16, 0, 16)", "resize.Size = UDim2.new(0, 10, 0, 10)" },
 	{ "workareamain.Position = UDim2.new(0.0393013097, 0, 0.0958904102, 0)", "workareamain.Position = UDim2.new(0, 14, 0, 44)" },
 	{ "workareamain.Size = UDim2.new(0, 422, 0, 512)", "workareamain.Size = UDim2.new(0, 396, 0, 430)" },
 	{ "workareamain.ScrollBarThickness = 2", "workareamain.ScrollBarThickness = 2\n        workareamain.AutomaticCanvasSize = Enum.AutomaticSize.Y" },
@@ -280,7 +277,7 @@ local THEME_PATCHES = {
 	{ "button.TextSize = 21", "button.TextSize = 13" },
 	{ "label.Size = UDim2.new(0, 418, 0, 37)", "label.Size = UDim2.new(0, 320, 0, 22)" },
 	{ "label.TextSize = 21", "label.TextSize = 13" },
-	{ "toggleswitch.Size = UDim2.new(0, 418, 0, 37)", "toggleswitch.Size = UDim2.new(0, 320, 0, 22)" },
+	{ "toggleswitch.Size = UDim2.new(0, 418, 0, 37)", "toggleswitch.Size = UDim2.new(0, 320, 0, 26)" },
 	{ "toggleswitch.TextSize = 21", "toggleswitch.TextSize = 13" },
 	{ "Frame.Size = UDim2.new(0, 70, 0, 36)", "Frame.Size = UDim2.new(0, 52, 0, 24)" },
 	{ "TextButton.Size = UDim2.new(0, 34, 0, 34)", "TextButton.Size = UDim2.new(0, 22, 0, 22)" },
@@ -311,7 +308,7 @@ local SLIDER_ELEMENT = [==[
             local row = Instance.new("TextButton")
             row.Name = "slider"
             row.Parent = workareamain
-            row.BackgroundColor3 = Color3.fromRGB(228, 228, 231)
+            row.BackgroundColor3 = Color3.fromRGB(198, 198, 203)
             row.BackgroundTransparency = 1
             row.BorderSizePixel = 2
             row.Size = UDim2.new(0, 320, 0, 30)
@@ -324,7 +321,7 @@ local SLIDER_ELEMENT = [==[
             sliderlabel.Position = UDim2.new(0, 0, 0, -2)
             sliderlabel.Size = UDim2.new(0, 214, 0, 16)
             sliderlabel.Font = Enum.Font.Gotham
-            sliderlabel.TextColor3 = Color3.fromRGB(78, 78, 82)
+            sliderlabel.TextColor3 = Color3.fromRGB(64, 64, 68)
             sliderlabel.TextSize = 13
             sliderlabel.TextXAlignment = Enum.TextXAlignment.Left
             sliderlabel.Text = name
@@ -343,7 +340,7 @@ local SLIDER_ELEMENT = [==[
 
             local track = Instance.new("Frame")
             track.Parent = row
-            track.BackgroundColor3 = Color3.fromRGB(198, 198, 202)
+            track.BackgroundColor3 = Color3.fromRGB(176, 176, 181)
             track.BorderSizePixel = 0
             track.Position = UDim2.new(0, 0, 0, 21)
             track.Size = UDim2.new(1, 0, 0, 3)
@@ -353,7 +350,7 @@ local SLIDER_ELEMENT = [==[
 
             local fill = Instance.new("Frame")
             fill.Parent = track
-            fill.BackgroundColor3 = Color3.fromRGB(78, 78, 82)
+            fill.BackgroundColor3 = Color3.fromRGB(64, 64, 68)
             fill.BorderSizePixel = 0
             fill.Size = UDim2.new((value - minimum) / (maximum - minimum), 0, 1, 0)
             local fillcorner = Instance.new("UICorner")
@@ -363,7 +360,7 @@ local SLIDER_ELEMENT = [==[
             local knob = Instance.new("Frame")
             knob.Parent = track
             knob.AnchorPoint = Vector2.new(0.5, 0.5)
-            knob.BackgroundColor3 = Color3.fromRGB(58, 58, 62)
+            knob.BackgroundColor3 = Color3.fromRGB(52, 52, 56)
             knob.BorderSizePixel = 0
             knob.Position = UDim2.new((value - minimum) / (maximum - minimum), 0, 0.5, 0)
             knob.Size = UDim2.new(0, 9, 0, 9)
@@ -462,7 +459,7 @@ end
 
 setProgress(97)
 
--- ===== sections (placeholder buttons, ready to wire later) =====
+-- ===== sections (placeholder controls, ready to wire later) =====
 
 local function stub() end
 
@@ -473,32 +470,32 @@ movement:Slider("Fly Speed", 20, 120, 50)
 movement:Slider("Field of View", 40, 110, 70)
 movement:Slider("Camera Zoom", 8, 50, 20)
 movement:Divider("Toggles")
-movement:Button("Fly", stub)
-movement:Button("Infinite Jump", stub)
-movement:Button("Noclip", stub)
-movement:Button("Freeze", stub)
+movement:Switch("Fly", false, stub)
+movement:Switch("Infinite Jump", false, stub)
+movement:Switch("Noclip", false, stub)
+movement:Switch("Freeze", false, stub)
 
 local visuals = window:Section("Visuals")
-visuals:Button("Fullbright", stub)
-visuals:Button("Hide Players", stub)
-visuals:Button("Hide Particles", stub)
-visuals:Button("Hide Accessories", stub)
+visuals:Switch("Fullbright", false, stub)
+visuals:Switch("Hide Players", false, stub)
+visuals:Switch("Hide Particles", false, stub)
+visuals:Switch("Hide Accessories", false, stub)
 
 local automation = window:Section("Automation")
-automation:Button("Auto Clicker", stub)
-automation:Button("Anti AFK", stub)
-automation:Button("Auto Rejoin", stub)
+automation:Switch("Auto Clicker", false, stub)
+automation:Switch("Anti AFK", false, stub)
+automation:Switch("Auto Rejoin", false, stub)
 automation:Divider("Sessions")
-automation:Button("Server Hop", stub)
-automation:Button("Rejoin", stub)
+automation:Switch("Server Hop", false, stub)
+automation:Switch("Rejoin", false, stub)
 
 local utility = window:Section("Utility")
-utility:Button("Copy Job ID", stub)
-utility:Button("Copy Position", stub)
-utility:Button("Reset Character", stub)
-utility:Button("Unlock FPS", stub)
+utility:Switch("Copy Job ID", false, stub)
+utility:Switch("Copy Position", false, stub)
+utility:Switch("Reset Character", false, stub)
+utility:Switch("Unlock FPS", false, stub)
 utility:Divider("Danger zone")
-utility:Button("Panic", stub)
+utility:Switch("Panic", false, stub)
 
 movement:Select()
 
@@ -545,7 +542,7 @@ local function buildIcon()
 	button.AnchorPoint = Vector2.new(0.5, 0.5)
 	button.Position = UDim2.new(1, -56, 1, -80)
 	button.Size = UDim2.fromOffset(46, 46)
-	button.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+	button.BackgroundColor3 = Color3.fromRGB(248, 248, 250)
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Text = ""
@@ -554,7 +551,7 @@ local function buildIcon()
 	corner(button, 99)
 
 	local ringStroke = Instance.new("UIStroke")
-	ringStroke.Color = Color3.fromRGB(96, 96, 102)
+	ringStroke.Color = Color3.fromRGB(196, 196, 201)
 	ringStroke.Thickness = 1
 	ringStroke.Parent = button
 
@@ -607,10 +604,10 @@ local function buildIcon()
 	end)
 
 	button.MouseEnter:Connect(function()
-		ringStroke.Color = Color3.fromRGB(180, 180, 186)
+		ringStroke.Color = Color3.fromRGB(90, 90, 94)
 	end)
 	button.MouseLeave:Connect(function()
-		ringStroke.Color = Color3.fromRGB(96, 96, 102)
+		ringStroke.Color = Color3.fromRGB(196, 196, 201)
 	end)
 end
 
