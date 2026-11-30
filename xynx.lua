@@ -2,7 +2,8 @@
 	xynx - Apple Library (GhostDuckyy/UI-Libraries, Apple Library by GoHamzaOfficial).
 	The upstream source is fetched at load time and patched in memory: grey palette,
 	smaller metrics, top-bar-only dragging, and red/yellow/green window buttons.
-	This file adds the snake splash, the on-demand launcher icon and the feature list.
+	This file adds the snake splash, the on-demand launcher icon, the feature list and
+	top tabs inside every side tab.
 ]]
 
 local Players = game:GetService("Players")
@@ -242,6 +243,7 @@ local function replacePlain(text, needle, replacement)
 end
 
 local THEME_PATCHES = {
+	{ "TextButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)", "TextButton.BackgroundColor3 = Color3.fromRGB(230, 230, 234)" },
 	{ "Color3.fromRGB(255, 255, 255)", "Color3.fromRGB(198, 198, 203)" },
 	{ "Color3.fromRGB(0, 0, 0)", "Color3.fromRGB(38, 38, 41)" },
 	{ "Color3.fromRGB(95, 95, 95)", "Color3.fromRGB(78, 78, 82)" },
@@ -257,10 +259,11 @@ local THEME_PATCHES = {
 	{ "search.Size = UDim2.new(0, 225, 0, 34)", "search.Size = UDim2.new(0, 168, 0, 28)" },
 	{ "searchtextbox.Size = UDim2.new(0, 176, 0, 34)", "searchtextbox.Size = UDim2.new(0, 128, 0, 28)" },
 	{ "searchtextbox.TextSize = 22", "searchtextbox.TextSize = 14" },
-	{ "title.Position = UDim2.new(0.389000326, 0, 0.0351027399, 0)", "title.Position = UDim2.new(0, 214, 0, 12)" },
-	{ "title.Size = UDim2.new(0, 400, 0, 15)", "title.Size = UDim2.new(0, 340, 0, 22)" },
+	{ "title.Position = UDim2.new(0.389000326, 0, 0.0351027399, 0)", "title.Position = UDim2.new(0, 84, 0, 14)" },
+	{ "title.Size = UDim2.new(0, 400, 0, 15)", "title.Size = UDim2.new(0, 104, 0, 22)" },
 	{ "title.TextSize = 28", "title.TextSize = 20" },
-	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Size = UDim2.new(0, 56, 0, 18)" },
+	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Position = UDim2.new(0, 22, 0, 16)\n    buttons.Size = UDim2.new(0, 46, 0, 18)" },
+	{ "ull_3.Padding = UDim.new(0, 10)", "ull_3.Padding = UDim.new(0, 8)" },
 	{ "close.Size = UDim2.new(0, 16, 0, 16)", "close.Size = UDim2.new(0, 10, 0, 10)" },
 	{ "minimize.Size = UDim2.new(0, 16, 0, 16)", "minimize.Size = UDim2.new(0, 10, 0, 10)" },
 	{ "resize.Size = UDim2.new(0, 16, 0, 16)", "resize.Size = UDim2.new(0, 10, 0, 10)" },
@@ -277,10 +280,10 @@ local THEME_PATCHES = {
 	{ "button.TextSize = 21", "button.TextSize = 13" },
 	{ "label.Size = UDim2.new(0, 418, 0, 37)", "label.Size = UDim2.new(0, 320, 0, 22)" },
 	{ "label.TextSize = 21", "label.TextSize = 13" },
-	{ "toggleswitch.Size = UDim2.new(0, 418, 0, 37)", "toggleswitch.Size = UDim2.new(0, 320, 0, 26)" },
+	{ "toggleswitch.Size = UDim2.new(0, 418, 0, 37)", "toggleswitch.Size = UDim2.new(0, 320, 0, 24)" },
 	{ "toggleswitch.TextSize = 21", "toggleswitch.TextSize = 13" },
-	{ "Frame.Size = UDim2.new(0, 70, 0, 36)", "Frame.Size = UDim2.new(0, 52, 0, 24)" },
-	{ "TextButton.Size = UDim2.new(0, 34, 0, 34)", "TextButton.Size = UDim2.new(0, 22, 0, 22)" },
+	{ "Frame.Size = UDim2.new(0, 70, 0, 36)", "Frame.Size = UDim2.new(0, 36, 0, 18)" },
+	{ "TextButton.Size = UDim2.new(0, 34, 0, 34)", "TextButton.Size = UDim2.new(0, 14, 0, 14)" },
 	{ "textfield.Size = UDim2.new(0, 418, 0, 37)", "textfield.Size = UDim2.new(0, 320, 0, 22)" },
 	{ "textfield.TextSize = 21", "textfield.TextSize = 13" },
 	{ "Frame_2.Size = UDim2.new(0, 233, 0, 34)", "Frame_2.Size = UDim2.new(0, 170, 0, 24)" },
@@ -290,10 +293,14 @@ local THEME_PATCHES = {
 	{ "notif2darkness.Size = UDim2.new(0, 721, 0, 584)", "notif2darkness.Size = UDim2.new(0, 620, 0, 500)" },
 	{ "UDim.new(0, 18)", "UDim.new(0, 14)" },
 	{ "UDim.new(0, 9)", "UDim.new(0, 6)" },
-	{ "UDim2.new(0, 35, 0, 1)", "UDim2.new(0, 29, 0, 1)" },
-	{ "Frame.Position = UDim2.new(0.832535863, 0, 0.0270270277, 0)", "Frame.Position = UDim2.new(0.86, 0, 0.08, 0)" },
+	{ "UDim2.new(0, 35, 0, 1)", "UDim2.new(0, 20, 0, 2)" },
+	{ "TextButton.Position = UDim2.new(0, 1, 0, 1)", "TextButton.Position = UDim2.new(0, 2, 0, 2)" },
+	{ "TextButton:TweenPosition(UDim2.new(0,1,0,1)", "TextButton:TweenPosition(UDim2.new(0,2,0,2)" },
+	{ "Frame.Position = UDim2.new(0.832535863, 0, 0.0270270277, 0)", "Frame.Position = UDim2.new(0, 274, 0, 3)" },
 	{ "            dragging = true\n            dragStart = input.Position\n            startPos = main.Position", "            local topX = input.Position.X - main.AbsolutePosition.X\n            local topY = input.Position.Y - main.AbsolutePosition.Y\n            if topY > 40 or topX < 80 then return end\n            dragging = true\n            dragStart = input.Position\n            startPos = main.Position" },
 	{ "        minimize.MouseButton1Click:Connect(function()\n            window:ToggleVisible()\n        end)", "        minimize.MouseButton1Click:Connect(function()\n            if _G.XYNX_HIDE then _G.XYNX_HIDE() end\n        end)" },
+	{ "        workareamain.Parent = workarea", "        workareamain.Parent = workarea\n\n        local xynxTag = Instance.new('StringValue')\n        xynxTag.Name = 'xynxSection'\n        xynxTag.Value = name\n        xynxTag.Parent = workareamain" },
+	{ "    if dosplash then", "    _G.XYNX_GUI = scrgui\n\n    if dosplash then" },
 	{ "    if visiblekey then", "    if true then" },
 	{ "scrgui:Destroy()", "if _G.XYNX_UNLOAD then _G.XYNX_UNLOAD() end" },
 }
@@ -451,57 +458,206 @@ if not okLibrary or type(library) ~= "table" or type(library.init) ~= "function"
 	return
 end
 
+_G.XYNX_GUI = nil
+
 local okWindow, window = pcall(function() return library:init("xynx", false, nil, true) end)
 if not okWindow or type(window) ~= "table" then
 	fail("window error: " .. tostring(window))
 	return
 end
 
+local gui = _G.XYNX_GUI
+if not gui then
+	gui = guiParent():FindFirstChild("ScreenGui")
+end
+
 setProgress(97)
 
--- ===== sections (placeholder controls, ready to wire later) =====
+-- ===== sections (a top tab strip lives inside every side tab) =====
+
+local mainFrame = gui and gui:FindFirstChild("main")
+local workarea = mainFrame and mainFrame:FindFirstChild("workarea")
 
 local function stub() end
 
-local movement = window:Section("Movement")
-movement:Slider("Walk Speed", 16, 100, 16)
-movement:Slider("Jump Power", 50, 150, 50)
-movement:Slider("Fly Speed", 20, 120, 50)
-movement:Slider("Field of View", 40, 110, 70)
-movement:Slider("Camera Zoom", 8, 50, 20)
-movement:Divider("Toggles")
-movement:Switch("Fly", false, stub)
-movement:Switch("Infinite Jump", false, stub)
-movement:Switch("Noclip", false, stub)
-movement:Switch("Freeze", false, stub)
+local function areaFor(name)
+	if not workarea then return nil end
+	for _, child in ipairs(workarea:GetChildren()) do
+		if child.Name == "workareamain" then
+			local tag = child:FindFirstChild("xynxSection")
+			if tag and tag.Value == name then
+				return child
+			end
+		end
+	end
+	return nil
+end
 
-local visuals = window:Section("Visuals")
-visuals:Switch("Fullbright", false, stub)
-visuals:Switch("Hide Players", false, stub)
-visuals:Switch("Hide Particles", false, stub)
-visuals:Switch("Hide Accessories", false, stub)
+local function buildTopTabs(area, tabs)
+	if not area or #tabs == 0 then return end
 
-local automation = window:Section("Automation")
-automation:Switch("Auto Clicker", false, stub)
-automation:Switch("Anti AFK", false, stub)
-automation:Switch("Auto Rejoin", false, stub)
-automation:Divider("Sessions")
-automation:Switch("Server Hop", false, stub)
-automation:Switch("Rejoin", false, stub)
+	local bar = Instance.new("Frame")
+	bar.Name = "xynxTabs"
+	bar.Position = UDim2.new(0, 52, 0, 12)
+	bar.Size = UDim2.new(0, 320, 0, 26)
+	bar.BackgroundColor3 = Color3.fromRGB(176, 176, 181)
+	bar.BorderSizePixel = 0
+	bar.Parent = workarea
+	corner(bar, 8)
 
-local utility = window:Section("Utility")
-utility:Switch("Copy Job ID", false, stub)
-utility:Switch("Copy Position", false, stub)
-utility:Switch("Reset Character", false, stub)
-utility:Switch("Unlock FPS", false, stub)
-utility:Divider("Danger zone")
-utility:Switch("Panic", false, stub)
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 4)
+	layout.Parent = bar
+
+	local buttons = {}
+	local activeIndex = 1
+
+	local function paint()
+		for index, button in ipairs(buttons) do
+			local active = index == activeIndex
+			button.BackgroundTransparency = active and 0 or 1
+			button.TextColor3 = active and Color3.fromRGB(244, 244, 247) or Color3.fromRGB(62, 62, 66)
+		end
+	end
+
+	local function selectTab(index)
+		activeIndex = index
+		for i, tab in ipairs(tabs) do
+			for _, item in ipairs(tab.items) do
+				item.Visible = i == index
+			end
+		end
+		paint()
+	end
+
+	local tabWidth = math.floor((320 - 4 * (#tabs - 1)) / #tabs)
+	for index, tab in ipairs(tabs) do
+		local button = Instance.new("TextButton")
+		button.Name = "tab"
+		button.LayoutOrder = index
+		button.Size = UDim2.new(0, tabWidth, 0, 20)
+		button.BackgroundColor3 = Color3.fromRGB(104, 104, 109)
+		button.BackgroundTransparency = 1
+		button.BorderSizePixel = 0
+		button.AutoButtonColor = false
+		button.Font = Enum.Font.GothamMedium
+		button.Text = tab.label
+		button.TextColor3 = Color3.fromRGB(62, 62, 66)
+		button.TextSize = 12
+		button.Parent = bar
+		corner(button, 6)
+
+		button.MouseButton1Click:Connect(function()
+			selectTab(index)
+		end)
+		button.MouseEnter:Connect(function()
+			if index ~= activeIndex then button.BackgroundTransparency = 0.55 end
+		end)
+		button.MouseLeave:Connect(function()
+			if index ~= activeIndex then button.BackgroundTransparency = 1 end
+		end)
+
+		buttons[index] = button
+	end
+
+	selectTab(1)
+	bar.Visible = area.Visible
+	area:GetPropertyChangedSignal("Visible"):Connect(function()
+		bar.Visible = area.Visible
+	end)
+end
+
+local function makeSection(name, tabDefs)
+	local sec = window:Section(name)
+	local area = areaFor(name)
+	local tabs = {}
+	for _, def in ipairs(tabDefs) do
+		local before = {}
+		for _, child in ipairs(area:GetChildren()) do
+			before[child] = true
+		end
+		def.build(sec)
+		local items = {}
+		for _, child in ipairs(area:GetChildren()) do
+			if child:IsA("GuiObject") and not before[child] then
+				table.insert(items, child)
+			end
+		end
+		table.insert(tabs, { label = def.label, items = items })
+	end
+	buildTopTabs(area, tabs)
+	return sec
+end
+
+local movement = makeSection("Movement", {
+	{ label = "Speed", build = function(sec)
+		sec:Slider("Walk Speed", 16, 100, 16)
+		sec:Slider("Jump Power", 50, 150, 50)
+		sec:Slider("Fly Speed", 20, 120, 50)
+	end },
+	{ label = "Camera", build = function(sec)
+		sec:Slider("Field of View", 40, 110, 70)
+		sec:Slider("Camera Zoom", 8, 50, 20)
+	end },
+	{ label = "Toggles", build = function(sec)
+		sec:Switch("Fly", false, stub)
+		sec:Switch("Infinite Jump", false, stub)
+		sec:Switch("Noclip", false, stub)
+		sec:Switch("Freeze", false, stub)
+	end },
+})
+
+local visuals = makeSection("Visuals", {
+	{ label = "Lighting", build = function(sec)
+		sec:Switch("Fullbright", false, stub)
+	end },
+	{ label = "Players", build = function(sec)
+		sec:Switch("Hide Players", false, stub)
+		sec:Switch("Hide Accessories", false, stub)
+	end },
+	{ label = "Effects", build = function(sec)
+		sec:Switch("Hide Particles", false, stub)
+	end },
+})
+
+local automation = makeSection("Automation", {
+	{ label = "Clicks", build = function(sec)
+		sec:Switch("Auto Clicker", false, stub)
+	end },
+	{ label = "Sessions", build = function(sec)
+		sec:Switch("Auto Rejoin", false, stub)
+		sec:Switch("Server Hop", false, stub)
+		sec:Switch("Rejoin", false, stub)
+	end },
+	{ label = "Idle", build = function(sec)
+		sec:Switch("Anti AFK", false, stub)
+	end },
+})
+
+local utility = makeSection("Utility", {
+	{ label = "Tools", build = function(sec)
+		sec:Switch("Copy Job ID", false, stub)
+		sec:Switch("Copy Position", false, stub)
+		sec:Switch("Unlock FPS", false, stub)
+	end },
+	{ label = "Character", build = function(sec)
+		sec:Switch("Reset Character", false, stub)
+	end },
+	{ label = "Danger", build = function(sec)
+		sec:Switch("Panic", false, stub)
+	end },
+})
 
 movement:Select()
 
 -- ===== window buttons =====
 
 local function libraryGui()
+	if gui and gui.Parent then return gui end
 	local parent = guiParent()
 	return parent:FindFirstChild("ScreenGui")
 end
@@ -630,6 +786,7 @@ local function unload()
 	pcall(function()
 		if loaderGui.Parent then loaderGui:Destroy() end
 	end)
+	_G.XYNX_GUI = nil
 end
 
 _G.XYNX_HIDE = function()
