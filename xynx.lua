@@ -263,10 +263,10 @@ local THEME_PATCHES = {
 	{ "title.Position = UDim2.new(0.389000326, 0, 0.0351027399, 0)", "title.Position = UDim2.new(0, 214, 0, 12)" },
 	{ "title.Size = UDim2.new(0, 400, 0, 15)", "title.Size = UDim2.new(0, 340, 0, 22)" },
 	{ "title.TextSize = 28", "title.TextSize = 20" },
-	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Size = UDim2.new(0, 70, 0, 26)" },
-	{ "close.Size = UDim2.new(0, 16, 0, 16)", "close.Size = UDim2.new(0, 9, 0, 9)" },
-	{ "minimize.Size = UDim2.new(0, 16, 0, 16)", "minimize.Size = UDim2.new(0, 9, 0, 9)" },
-	{ "resize.Size = UDim2.new(0, 16, 0, 16)", "resize.Size = UDim2.new(0, 9, 0, 9)" },
+	{ "buttons.Size = UDim2.new(0, 105, 0, 57)", "buttons.Size = UDim2.new(0, 64, 0, 24)" },
+	{ "close.Size = UDim2.new(0, 16, 0, 16)", "close.Size = UDim2.new(0, 12, 0, 12)" },
+	{ "minimize.Size = UDim2.new(0, 16, 0, 16)", "minimize.Size = UDim2.new(0, 12, 0, 12)" },
+	{ "resize.Size = UDim2.new(0, 16, 0, 16)", "resize.Size = UDim2.new(0, 12, 0, 12)" },
 	{ "workareamain.Position = UDim2.new(0.0393013097, 0, 0.0958904102, 0)", "workareamain.Position = UDim2.new(0, 14, 0, 44)" },
 	{ "workareamain.Size = UDim2.new(0, 422, 0, 512)", "workareamain.Size = UDim2.new(0, 396, 0, 430)" },
 	{ "workareamain.ScrollBarThickness = 2", "workareamain.ScrollBarThickness = 2\n        workareamain.AutomaticCanvasSize = Enum.AutomaticSize.Y" },
@@ -274,18 +274,18 @@ local THEME_PATCHES = {
 	{ "sidebardivider.TextSize = 21", "sidebardivider.TextSize = 15" },
 	{ "sidebar2.Size = UDim2.new(0, 226, 0, 37)", "sidebar2.Size = UDim2.new(0, 168, 0, 28)" },
 	{ "sidebar2.TextSize = 21", "sidebar2.TextSize = 15" },
-	{ "section.Size = UDim2.new(0, 418, 0, 50)", "section.Size = UDim2.new(0, 396, 0, 30)" },
-	{ "section.TextSize = 25", "section.TextSize = 17" },
-	{ "button.Size = UDim2.new(0, 418, 0, 37)", "button.Size = UDim2.new(0, 396, 0, 28)" },
-	{ "button.TextSize = 21", "button.TextSize = 15" },
-	{ "label.Size = UDim2.new(0, 418, 0, 37)", "label.Size = UDim2.new(0, 396, 0, 26)" },
-	{ "label.TextSize = 21", "label.TextSize = 14" },
-	{ "toggleswitch.Size = UDim2.new(0, 418, 0, 37)", "toggleswitch.Size = UDim2.new(0, 396, 0, 28)" },
-	{ "toggleswitch.TextSize = 21", "toggleswitch.TextSize = 15" },
+	{ "section.Size = UDim2.new(0, 418, 0, 50)", "section.Size = UDim2.new(0, 320, 0, 26)" },
+	{ "section.TextSize = 25", "section.TextSize = 15" },
+	{ "button.Size = UDim2.new(0, 418, 0, 37)", "button.Size = UDim2.new(0, 320, 0, 22)" },
+	{ "button.TextSize = 21", "button.TextSize = 13" },
+	{ "label.Size = UDim2.new(0, 418, 0, 37)", "label.Size = UDim2.new(0, 320, 0, 22)" },
+	{ "label.TextSize = 21", "label.TextSize = 13" },
+	{ "toggleswitch.Size = UDim2.new(0, 418, 0, 37)", "toggleswitch.Size = UDim2.new(0, 320, 0, 22)" },
+	{ "toggleswitch.TextSize = 21", "toggleswitch.TextSize = 13" },
 	{ "Frame.Size = UDim2.new(0, 70, 0, 36)", "Frame.Size = UDim2.new(0, 52, 0, 24)" },
 	{ "TextButton.Size = UDim2.new(0, 34, 0, 34)", "TextButton.Size = UDim2.new(0, 22, 0, 22)" },
-	{ "textfield.Size = UDim2.new(0, 418, 0, 37)", "textfield.Size = UDim2.new(0, 396, 0, 28)" },
-	{ "textfield.TextSize = 21", "textfield.TextSize = 15" },
+	{ "textfield.Size = UDim2.new(0, 418, 0, 37)", "textfield.Size = UDim2.new(0, 320, 0, 22)" },
+	{ "textfield.TextSize = 21", "textfield.TextSize = 13" },
 	{ "Frame_2.Size = UDim2.new(0, 233, 0, 34)", "Frame_2.Size = UDim2.new(0, 170, 0, 24)" },
 	{ "TextBox.Size = UDim2.new(0, 203, 0, 34)", "TextBox.Size = UDim2.new(0, 164, 0, 24)" },
 	{ "TextBox.TextSize = 21", "TextBox.TextSize = 14" },
@@ -301,7 +301,112 @@ local THEME_PATCHES = {
 	{ "scrgui:Destroy()", "if _G.XYNX_UNLOAD then _G.XYNX_UNLOAD() end" },
 }
 
+local SLIDER_ELEMENT = [==[
+        function sec:Slider(name, minimum, maximum, default, callback)
+            minimum = tonumber(minimum) or 0
+            maximum = tonumber(maximum) or 100
+            if maximum <= minimum then maximum = minimum + 1 end
+            local value = math.clamp(tonumber(default) or minimum, minimum, maximum)
+
+            local row = Instance.new("TextButton")
+            row.Name = "slider"
+            row.Parent = workareamain
+            row.BackgroundColor3 = Color3.fromRGB(228, 228, 231)
+            row.BackgroundTransparency = 1
+            row.BorderSizePixel = 2
+            row.Size = UDim2.new(0, 320, 0, 30)
+            row.Text = ""
+            row.AutoButtonColor = false
+
+            local sliderlabel = Instance.new("TextLabel")
+            sliderlabel.Parent = row
+            sliderlabel.BackgroundTransparency = 1
+            sliderlabel.Position = UDim2.new(0, 0, 0, -2)
+            sliderlabel.Size = UDim2.new(0, 214, 0, 16)
+            sliderlabel.Font = Enum.Font.Gotham
+            sliderlabel.TextColor3 = Color3.fromRGB(78, 78, 82)
+            sliderlabel.TextSize = 13
+            sliderlabel.TextXAlignment = Enum.TextXAlignment.Left
+            sliderlabel.Text = name
+
+            local valuelabel = Instance.new("TextLabel")
+            valuelabel.Parent = row
+            valuelabel.AnchorPoint = Vector2.new(1, 0)
+            valuelabel.BackgroundTransparency = 1
+            valuelabel.Position = UDim2.new(1, 0, 0, -2)
+            valuelabel.Size = UDim2.new(0, 90, 0, 16)
+            valuelabel.Font = Enum.Font.GothamMedium
+            valuelabel.TextColor3 = Color3.fromRGB(38, 38, 41)
+            valuelabel.TextSize = 12
+            valuelabel.TextXAlignment = Enum.TextXAlignment.Right
+            valuelabel.Text = tostring(math.floor(value))
+
+            local track = Instance.new("Frame")
+            track.Parent = row
+            track.BackgroundColor3 = Color3.fromRGB(198, 198, 202)
+            track.BorderSizePixel = 0
+            track.Position = UDim2.new(0, 0, 0, 21)
+            track.Size = UDim2.new(1, 0, 0, 3)
+            local trackcorner = Instance.new("UICorner")
+            trackcorner.CornerRadius = UDim.new(1, 0)
+            trackcorner.Parent = track
+
+            local fill = Instance.new("Frame")
+            fill.Parent = track
+            fill.BackgroundColor3 = Color3.fromRGB(78, 78, 82)
+            fill.BorderSizePixel = 0
+            fill.Size = UDim2.new((value - minimum) / (maximum - minimum), 0, 1, 0)
+            local fillcorner = Instance.new("UICorner")
+            fillcorner.CornerRadius = UDim.new(1, 0)
+            fillcorner.Parent = fill
+
+            local knob = Instance.new("Frame")
+            knob.Parent = track
+            knob.AnchorPoint = Vector2.new(0.5, 0.5)
+            knob.BackgroundColor3 = Color3.fromRGB(58, 58, 62)
+            knob.BorderSizePixel = 0
+            knob.Position = UDim2.new((value - minimum) / (maximum - minimum), 0, 0.5, 0)
+            knob.Size = UDim2.new(0, 9, 0, 9)
+            local knobcorner = Instance.new("UICorner")
+            knobcorner.CornerRadius = UDim.new(1, 0)
+            knobcorner.Parent = knob
+
+            local dragging = false
+            local function apply(x)
+                local relative = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+                value = math.clamp(math.floor(minimum + (maximum - minimum) * relative + 0.5), minimum, maximum)
+                local alpha = (value - minimum) / (maximum - minimum)
+                valuelabel.Text = tostring(math.floor(value))
+                fill.Size = UDim2.new(alpha, 0, 1, 0)
+                knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+                if callback then callback(value) end
+            end
+
+            row.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    dragging = true
+                    apply(input.Position.X)
+                end
+            end)
+            game:GetService("UserInputService").InputChanged:Connect(function(input)
+                if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                    apply(input.Position.X)
+                end
+            end)
+            game:GetService("UserInputService").InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    dragging = false
+                end
+            end)
+        end
+]==]
+
 local function patchLibrary(text)
+	local anchor = "        function sec:TextField(name, placeholder, callback)"
+	if not string.find(text, anchor, 1, true) then
+		return nil, "slider anchor missing"
+	end
+	text = replacePlain(text, anchor, SLIDER_ELEMENT .. "\n\n" .. anchor)
 	for _, patch in ipairs(THEME_PATCHES) do
 		if not string.find(text, patch[1], 1, true) then
 			return nil, "unexpected library source: " .. patch[1]
@@ -362,16 +467,16 @@ setProgress(97)
 local function stub() end
 
 local movement = window:Section("Movement")
-movement:Button("Walk Speed", stub)
-movement:Button("Jump Power", stub)
-movement:Button("Fly Speed", stub)
+movement:Slider("Walk Speed", 16, 100, 16)
+movement:Slider("Jump Power", 50, 150, 50)
+movement:Slider("Fly Speed", 20, 120, 50)
+movement:Slider("Field of View", 40, 110, 70)
+movement:Slider("Camera Zoom", 8, 50, 20)
+movement:Divider("Toggles")
 movement:Button("Fly", stub)
 movement:Button("Infinite Jump", stub)
 movement:Button("Noclip", stub)
 movement:Button("Freeze", stub)
-movement:Divider("Camera")
-movement:Button("Field of View", stub)
-movement:Button("Camera Zoom", stub)
 
 local visuals = window:Section("Visuals")
 visuals:Button("Fullbright", stub)
