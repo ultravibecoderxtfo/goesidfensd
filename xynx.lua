@@ -414,7 +414,7 @@ setProgress(97)
 _G.XYNX_GUI = nil
 _G.XYNX_LIVE = {}
 
-local okWindow, window = pcall(function() return library:init("xynx", false, nil, true) end)
+local okWindow, window = pcall(function() return library:init("xynx", false, nil, false) end)
 if not okWindow or type(window) ~= "table" then
 	fail("window error: " .. tostring(window))
 	return
