@@ -210,8 +210,9 @@ local function load(options)
 	task.spawn(function()
 		while _G.__xynxAtlasHide do
 			local gui = _G.atlas
-			if gui and gui.Enabled then
-				pcall(function() gui.Enabled = false end)
+			if gui then
+				if gui.Name ~= "xynxAtlasHidden" then pcall(function() gui.Name = "xynxAtlasHidden" end) end
+				if gui.Enabled then pcall(function() gui.Enabled = false end) end
 			end
 			task.wait(0.1)
 		end
@@ -241,6 +242,7 @@ local function load(options)
 	local gui = _G.atlas
 	if gui then
 		pcall(function()
+			gui.Name = "xynxAtlasHidden"
 			gui.Enabled = false
 			gui.DisplayOrder = -1
 		end)
