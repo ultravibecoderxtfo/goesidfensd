@@ -252,8 +252,8 @@ local function serverHop()
 	end
 
 	if not best then return "no open servers" end
-	pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, best.id, player) end)
-	return "hopping"
+	local okTeleport = pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, best.id, player) end)
+	return okTeleport and "hopping" or "hop failed"
 end
 
 local function rejoin()
@@ -263,7 +263,8 @@ end
 
 local function resetCharacter()
 	local humanoid = getHumanoid()
-	if humanoid then humanoid.Health = 0 end
+	if not humanoid then return "no character" end
+	humanoid.Health = 0
 	return "reset"
 end
 
@@ -670,6 +671,7 @@ headerButton("-", -64, function() setMinimized(body.Visible) end)
 headerButton("x", -36, function()
 	closed = true
 	restoreAll()
+	save()
 	gui:Destroy()
 end)
 
@@ -763,7 +765,9 @@ player.Idled:Connect(function()
 	if closed or not settings.antiafk then return end
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton2(Vector2.new(0, 0))
+		local camera = workspace.CurrentCamera
+		local size = camera and camera.ViewportSize or Vector2.new(1280, 720)
+		VirtualUser:ClickButton2(Vector2.new(size.X - 40, size.Y - 40))
 	end)
 end)
 
