@@ -1,16 +1,10 @@
 -- Rivals skin changer for LinusWare (experimental port).
 -- Save as scripts/rivals_skins.lua in the LinusWare folder, then enable it.
---
--- The public changers this is based on all read process memory, which
--- LinusWare does not expose. Everything here is done with the Instance API:
---   * the skin list of a weapon is the game's own code list for it,
---     PlayerScripts.Modules.ViewModels[Base<Weapon>] (one entry per skin),
---   * the model comes from Assets.ViewModels.<case folder>.<skin>,
---   * applying swaps the weapon template's children with the skin model's,
---   * animations and sounds come from the skin's own viewmodel module, so its
---     name is traded with the default one; the same is done to the effect
---     folders (muzzle flashes, projectiles, throwables) that play sounds.
--- Every weapon gets a dropdown listing all of its skins.
+-- Everything is done with the Instance API, since LinusWare has no memory API.
+-- Skin list per weapon: PlayerScripts.Modules.ViewModels[Base<Weapon>].
+-- Models: Assets.ViewModels.<case folder>.<skin>.
+-- Animations and sounds: the skin's own viewmodel module is renamed to the
+-- name the game looks the code up by, and the effect folders get the same.
 -- RightShift toggles the window while the LinusWare menu is open.
 
 if type(lw) ~= 'table' or type(lw.ui) ~= 'table' then
@@ -21,13 +15,10 @@ end
 local Players = game:GetService('Players')
 local ReplicatedStorage = game:GetService('ReplicatedStorage')
 local StarterPlayer = game:GetService('StarterPlayer')
-
 local MAX_OPTIONS = 64
 local KEEP = 'Keep current'
 local CATEGORIES = { 'Guns', 'Melee', 'Utility' }
 
--- The game's own weapon categories, taken from the public changer sources, so
--- a weapon is never guessed into the wrong tab.
 local KNOWN_CATEGORY = {}
 local function cat(list, name)
     for w in string.gmatch(list, '[^|]+') do
@@ -53,20 +44,29 @@ local EFFECT_PATHS = {
     'Misc/WarHornEffects', 'Projectiles', 'Throwables',
 }
 
+-- Skin names that differ from the model they use (from the public changer).
+local MODEL_ALIAS = {
+    ['squid flare'] = 'Banana Flare',
+    ['shuriken'] = 'Shurikens',
+    ['candy bucket'] = 'Bucket Of Candy',
+}
+
 local S = {
     root = nil,
     weapons = {},
-    wset = {},
     skins = {},
     byWeapon = {},
     modelIndex = {},
+    modelIndexNorm = {},
     cat = {},
     byCategory = { Guns = {}, Melee = {}, Utility = {} },
     unassigned = 0,
     unassignedSamples = {},
+    unresolved = {},
     charms = {},
     finishers = {},
     enabled = true,
+    codeOn = true,
     visible = true,
     applied = {},
     charmApplied = {},
@@ -78,6 +78,7 @@ local S = {
     dropdowns = 0,
     statusLabels = {},
     refreshHooks = {},
+    last = nil,
 }
 
 local win
@@ -123,6 +124,12 @@ local function childOf(parent, name)
     return nil
 end
 
+local function normName(text)
+    local out = string.lower(tostring(text or ''))
+    out = string.gsub(out, '[^%w]', '')
+    return out
+end
+
 local function resolve()
     local lp = Players.LocalPlayer
     if lp == nil then
@@ -144,14 +151,13 @@ local function resolve()
     if vms == nil or weapons == nil then
         return nil
     end
-    local codeVms = modules and childOf(modules, 'ViewModels')
     return {
         scripts = scripts,
         assets = assets,
         viewmodels = vms,
         weapons = weapons,
         modules = modules,
-        codeVms = codeVms,
+        codeVms = modules and childOf(modules, 'ViewModels'),
     }
 end
 
@@ -207,13 +213,30 @@ local function categoryOf(weapon)
     return 'Utility'
 end
 
+local function findModel(name)
+    local key = string.lower(tostring(name or ''))
+    local hit = S.modelIndex[key]
+    if hit ~= nil then
+        return hit
+    end
+    local alias = MODEL_ALIAS[key]
+    if alias ~= nil then
+        hit = S.modelIndex[string.lower(alias)]
+        if hit ~= nil then
+            return hit
+        end
+    end
+    return S.modelIndexNorm[normName(alias or name)]
+end
+
 local function buildModelIndex(r)
     local index = {}
+    local indexNorm = {}
     local okFolders, folders = pcall(function()
         return r.viewmodels:GetChildren()
     end)
     if not okFolders or type(folders) ~= 'table' then
-        return index
+        return index, indexNorm
     end
     for _, folder in ipairs(folders) do
         local fname = folder.Name
@@ -223,29 +246,63 @@ local function buildModelIndex(r)
             end)
             if okKids and type(kids) == 'table' then
                 for _, obj in ipairs(kids) do
-                    local key = string.lower(obj.Name)
-                    if index[key] == nil then
-                        index[key] = { obj = obj, name = obj.Name, folder = fname }
+                    local lower = string.lower(obj.Name)
+                    if index[lower] == nil then
+                        index[lower] = { obj = obj, name = obj.Name, folder = fname }
+                    end
+                    local norm = normName(obj.Name)
+                    if indexNorm[norm] == nil then
+                        indexNorm[norm] = index[lower]
                     end
                 end
             end
         end
     end
-    return index
+    return index, indexNorm
+end
+
+local function countSounds(inst)
+    if inst == nil then
+        return 0
+    end
+    local ok, kids = pcall(function()
+        return inst:GetChildren()
+    end)
+    if not ok or type(kids) ~= 'table' then
+        return 0
+    end
+    local n = 0
+    for _, obj in ipairs(kids) do
+        if obj.ClassName == 'Sound' then
+            n = n + 1
+        end
+        local ok2, subs = pcall(function()
+            return obj:GetChildren()
+        end)
+        if ok2 and type(subs) == 'table' then
+            for _, sub in ipairs(subs) do
+                if sub.ClassName == 'Sound' then
+                    n = n + 1
+                end
+            end
+        end
+    end
+    return n
 end
 
 local function scan()
     local r = resolve()
     S.root = r
     S.weapons = {}
-    S.wset = {}
     S.skins = {}
     S.byWeapon = {}
     S.modelIndex = {}
+    S.modelIndexNorm = {}
     S.cat = {}
     S.byCategory = { Guns = {}, Melee = {}, Utility = {} }
     S.unassigned = 0
     S.unassignedSamples = {}
+    S.unresolved = {}
     if r == nil then
         return false
     end
@@ -258,21 +315,23 @@ local function scan()
     end
 
     local weapons = {}
-    local wset = {}
     for _, obj in ipairs(wlist) do
         local n = obj.Name
         if n ~= 'Unobtainable' and n ~= 'WIP' then
             weapons[#weapons + 1] = n
-            wset[n] = true
         end
     end
     table.sort(weapons)
 
-    local index = buildModelIndex(r)
+    local index, indexNorm = buildModelIndex(r)
+    S.modelIndex = index
+    S.modelIndexNorm = indexNorm
+
     local skins = {}
     local seen = {}
     local used = {}
     local samples = {}
+    local unresolved = {}
     local codeVms = r.codeVms
 
     for wi = 1, #weapons do
@@ -280,7 +339,6 @@ local function scan()
         local lowWeapon = string.lower(weapon)
         local found = {}
 
-        -- 1. the game's own per-weapon skin list: one entry per skin
         local folder = nil
         if codeVms ~= nil then
             folder = childOf(codeVms, 'Base' .. weapon)
@@ -294,15 +352,16 @@ local function scan()
             end)
             if okKids and type(kids) == 'table' then
                 for _, obj in ipairs(kids) do
-                    local hit = index[string.lower(obj.Name)]
+                    local hit = findModel(obj.Name)
                     if hit ~= nil then
                         found[hit.name] = hit
+                    elseif #unresolved < 60 then
+                        unresolved[#unresolved + 1] = obj.Name .. ' (' .. weapon .. ')'
                     end
                 end
             end
         end
 
-        -- 2. models whose name holds the weapon as a whole word
         for lname, hit in pairs(index) do
             if found[hit.name] == nil and wordIn(lname, lowWeapon) then
                 found[hit.name] = hit
@@ -365,13 +424,12 @@ local function scan()
     end
 
     S.weapons = weapons
-    S.wset = wset
     S.skins = skins
     S.byWeapon = byWeapon
-    S.modelIndex = index
     S.cat = cats
     S.byCategory = byCategory
     S.unassignedSamples = samples
+    S.unresolved = unresolved
     return true
 end
 
@@ -500,7 +558,30 @@ local function renamePair(a, b)
     return { a = a, b = b, an = an, bn = bn }
 end
 
+local function renameOne(inst, name)
+    if inst == nil then
+        return nil
+    end
+    local old = inst.Name
+    if old == name then
+        return nil
+    end
+    local ok = pcall(function()
+        inst.Name = name
+    end)
+    if not ok then
+        return nil
+    end
+    return { one = inst, old = old }
+end
+
 local function undoRename(rec)
+    if rec.one ~= nil then
+        pcall(function()
+            rec.one.Name = rec.old
+        end)
+        return
+    end
     pcall(function()
         rec.a.Name = rec.an
     end)
@@ -592,20 +673,40 @@ local function codeFolder(weapon)
     return folder
 end
 
--- The skin's own viewmodel module holds its animations and fire sounds. The
--- game looks the code up by the weapon's name, so the two names are traded and
--- the lookup hands back the skin's module instead of the default one.
+-- Put the skin's viewmodel module where the game looks the weapon's code up.
+-- Two layouts exist: a folder holding a module named after the weapon next to
+-- one module per skin, and a folder that is the default itself and only holds
+-- per-skin modules.
 local function redirectCode(weapon, skinName, names)
     local folder = codeFolder(weapon)
     if folder == nil then
-        return false
+        return false, 'no code folder'
     end
-    local rec = renamePair(childOf(folder, weapon), childOf(folder, skinName))
+    local defaultMod = childOf(folder, weapon)
+    local skinMod = childOf(folder, skinName)
+    if skinMod == nil then
+        local hit = findModel(skinName)
+        if hit ~= nil and hit.name ~= skinName then
+            skinMod = childOf(folder, hit.name)
+        end
+    end
+    if skinMod == nil then
+        return false, 'no skin module'
+    end
+    if defaultMod ~= nil then
+        local rec = renamePair(defaultMod, skinMod)
+        if rec == nil then
+            return false, 'rename refused'
+        end
+        names[#names + 1] = rec
+        return true, 'swapped with default'
+    end
+    local rec = renameOne(skinMod, weapon)
     if rec == nil then
-        return false
+        return false, 'rename refused'
     end
     names[#names + 1] = rec
-    return true
+    return true, 'skin module named as weapon'
 end
 
 local function effectFolder(path)
@@ -667,7 +768,6 @@ local function applySkin(weapon, skinName)
         return
     end
 
-    -- a skin can only sit on one weapon at a time
     local busy = {}
     for w, rec in pairs(S.applied) do
         if w ~= weapon and rec.skin == skinName then
@@ -689,13 +789,16 @@ local function applySkin(weapon, skinName)
         model = nil
     end
     if model == nil then
-        local hit = S.modelIndex[string.lower(skinName)]
+        local hit = findModel(skinName)
         model = hit and hit.obj or nil
     end
     if model == nil then
         setStatus(skinName .. ': model not loaded yet')
         return
     end
+
+    local modelSounds = countSounds(model)
+    local baseSounds = countSounds(target)
 
     local moves = swapChildren(target, model)
     if moves == nil then
@@ -704,18 +807,31 @@ local function applySkin(weapon, skinName)
     end
 
     local names = {}
-    local coded = redirectCode(weapon, skinName, names)
+    local coded = false
+    local note = 'off'
+    if S.codeOn then
+        coded, note = redirectCode(weapon, skinName, names)
+    end
     local effects = redirectEffects(weapon, skinName, names)
     S.applied[weapon] = { skin = skinName, moves = moves, names = names }
+    S.last = {
+        weapon = weapon,
+        skin = skinName,
+        code = note,
+        folder = codeFolder(weapon) ~= nil and codeFolder(weapon).Name or '?',
+        sounds = modelSounds,
+        baseSounds = baseSounds,
+        effects = effects,
+    }
 
     local extra = ''
     if coded then
-        extra = extra .. ' + its animations/sounds'
+        extra = extra .. ' + ' .. note
     end
     if effects > 0 then
         extra = extra .. string.format(' + %d effects', effects)
     end
-    setStatus(weapon .. ' -> ' .. skinName .. extra .. ' (respawn or re-equip)')
+    setStatus(weapon .. ' -> ' .. skinName .. extra .. string.format(' (sounds %d/%d)', modelSounds, baseSounds))
 end
 
 local function cosmeticFolder(kind)
@@ -803,6 +919,33 @@ local function catalogText()
     return table.concat(lines, string.char(10))
 end
 
+local function reportText()
+    local lines = { '=== RivalsSkins report ===' }
+    local r = S.root
+    if r == nil then
+        lines[#lines + 1] = 'root: missing'
+    else
+        lines[#lines + 1] = 'root: ok'
+        lines[#lines + 1] = 'code: ' .. (r.codeVms ~= nil and 'Modules/ViewModels ok' or 'Modules/ViewModels missing')
+        local folder = codeFolder(S.weapons[1] or '')
+        if folder ~= nil then
+            local kids = folder:GetChildren()
+            lines[#lines + 1] = string.format('first code folder: %s (%d children)', folder.Name, #kids)
+        end
+    end
+    lines[#lines + 1] = string.format('weapons=%d skins=%d unresolved=%d', #S.weapons, #S.skins, #S.unresolved)
+    for i = 1, math.min(#S.unresolved, 25) do
+        lines[#lines + 1] = 'no model for code entry: ' .. S.unresolved[i]
+    end
+    local last = S.last
+    if last ~= nil then
+        lines[#lines + 1] = string.format('last: %s -> %s', last.weapon, last.skin)
+        lines[#lines + 1] = string.format('code: %s [folder %s]', last.code, last.folder)
+        lines[#lines + 1] = string.format('sounds in skin model=%d, in weapon template=%d, effects=%d', last.sounds, last.baseSounds, last.effects)
+    end
+    return table.concat(lines, string.char(10))
+end
+
 local function dumpCatalog()
     local ok = pcall(writefile, 'rivals_skins_catalog.txt', catalogText())
     if ok then
@@ -816,6 +959,15 @@ local function copyCatalog()
     local ok = pcall(setclipboard, catalogText())
     if ok then
         setStatus('catalog copied - paste it in chat')
+    else
+        setStatus('copy failed')
+    end
+end
+
+local function copyReport()
+    local ok = pcall(setclipboard, reportText())
+    if ok then
+        setStatus('report copied - paste it in chat')
     else
         setStatus('copy failed')
     end
@@ -1060,6 +1212,13 @@ buildUI = function()
             setStatus('enabled')
         end
     end)
+    tl:toggle('Skin code and sounds', true, function(on)
+        S.codeOn = on
+        if not on then
+            restoreAll()
+        end
+        setStatus(on and 'skin code on - re-pick the skin' or 'skin code off - re-pick the skin')
+    end)
     tl:keybind('Toggle window', Enum.KeyCode.RightShift, function()
         if S.visible then
             win:hide()
@@ -1101,6 +1260,7 @@ buildUI = function()
         setStatus(string.format('rescanned: %d weapons, %d skins', #S.weapons, #S.skins))
     end)
     tr:separator()
+    tr:button('Copy report', copyReport)
     tr:button('Copy catalog', copyCatalog)
     tr:button('Save catalog', dumpCatalog)
     tr:button('Save tree', dumpTree)
