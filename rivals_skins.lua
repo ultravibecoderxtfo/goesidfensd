@@ -1,15 +1,15 @@
 -- Rivals skin changer for LinusWare (experimental port).
 -- Save as scripts/rivals_skins.lua in the LinusWare folder, then enable it.
 --
--- The three public changers this is based on all read process memory, which
+-- The public changers this is based on all read process memory, which
 -- LinusWare does not expose. Everything here is done with the Instance API:
 --   * the skin list of a weapon is the game's own code list for it,
---     PlayerScripts.Modules.ViewModels[Base<Weapon>] (one module per skin),
+--     PlayerScripts.Modules.ViewModels[Base<Weapon>] (one entry per skin),
 --   * the model comes from Assets.ViewModels.<case folder>.<skin>,
 --   * applying swaps the weapon template's children with the skin model's,
 --   * animations and sounds come from the skin's own viewmodel module, so its
 --     name is traded with the default one; the same is done to the effect
---     folders (muzzle flashes, projectiles, throwables) that play the sounds.
+--     folders (muzzle flashes, projectiles, throwables) that play sounds.
 -- Every weapon gets a dropdown listing all of its skins.
 -- RightShift toggles the window while the LinusWare menu is open.
 
@@ -280,7 +280,7 @@ local function scan()
         local lowWeapon = string.lower(weapon)
         local found = {}
 
-        -- 1. the game's own per-weapon skin list: one module per skin
+        -- 1. the game's own per-weapon skin list: one entry per skin
         local folder = nil
         if codeVms ~= nil then
             folder = childOf(codeVms, 'Base' .. weapon)
@@ -418,8 +418,15 @@ local function swapChildren(a, b)
     if a == nil or b == nil or a == b then
         return nil
     end
-    local ak = a:GetChildren()
-    local bk = b:GetChildren()
+    local okA, ak = pcall(function()
+        return a:GetChildren()
+    end)
+    local okB, bk = pcall(function()
+        return b:GetChildren()
+    end)
+    if not okA or not okB or type(ak) ~= 'table' or type(bk) ~= 'table' then
+        return nil
+    end
     if #ak == 0 or #bk == 0 then
         return nil
     end
@@ -675,10 +682,10 @@ local function applySkin(weapon, skinName)
     end
 
     local model = entry.obj
-    local alive = pcall(function()
+    local okParent, parented = pcall(function()
         return model.Parent ~= nil
     end)
-    if not alive then
+    if not okParent or not parented then
         model = nil
     end
     if model == nil then
@@ -821,17 +828,38 @@ local function dumpTree()
         return
     end
     local lines = { '=== ViewModels ===' }
-    for _, folder in ipairs(r.viewmodels:GetChildren()) do
-        lines[#lines + 1] = string.format('%s [%s]', folder.Name, folder.ClassName)
-        for _, obj in ipairs(folder:GetChildren()) do
-            lines[#lines + 1] = '  ' .. obj.Name .. ' [' .. obj.ClassName .. ']'
+    local okF, folders = pcall(function()
+        return r.viewmodels:GetChildren()
+    end)
+    if okF and type(folders) == 'table' then
+        for _, folder in ipairs(folders) do
+            lines[#lines + 1] = string.format('%s [%s]', folder.Name, folder.ClassName)
+            local okK, kids = pcall(function()
+                return folder:GetChildren()
+            end)
+            if okK and type(kids) == 'table' then
+                for _, obj in ipairs(kids) do
+                    lines[#lines + 1] = '  ' .. obj.Name .. ' [' .. obj.ClassName .. ']'
+                end
+            end
         end
     end
     lines[#lines + 1] = '=== Modules/ViewModels ==='
     if r.codeVms ~= nil then
-        for _, folder in ipairs(r.codeVms:GetChildren()) do
-            local kids = folder:GetChildren()
-            lines[#lines + 1] = string.format('%s [%s] (%d children)', folder.Name, folder.ClassName, #kids)
+        local okC, codeKids = pcall(function()
+            return r.codeVms:GetChildren()
+        end)
+        if okC and type(codeKids) == 'table' then
+            for _, folder in ipairs(codeKids) do
+                local okK, kids = pcall(function()
+                    return folder:GetChildren()
+                end)
+                local count = 0
+                if okK and type(kids) == 'table' then
+                    count = #kids
+                end
+                lines[#lines + 1] = string.format('%s [%s] (%d children)', folder.Name, folder.ClassName, count)
+            end
         end
     else
         lines[#lines + 1] = 'missing'
