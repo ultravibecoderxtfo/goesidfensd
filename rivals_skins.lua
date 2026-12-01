@@ -3,6 +3,8 @@
 -- The original rivals_shit.lua is built on memory_read/memory_write and raw
 -- offsets, which LinusWare does not expose. This port instead swaps the
 -- children of the game's ViewModel templates through the Instance API.
+-- Every weapon - gun, melee or utility - gets its own dropdown listing all of
+-- its skins, grouped into Guns / Melee / Utility / Other tabs.
 -- RightShift toggles this window while the LinusWare menu is open.
 
 if type(lw) ~= 'table' or type(lw.ui) ~= 'table' then
@@ -13,7 +15,34 @@ end
 local Players = game:GetService('Players')
 local ReplicatedStorage = game:GetService('ReplicatedStorage')
 local StarterPlayer = game:GetService('StarterPlayer')
-local ROWS = 6
+
+local MAX_OPTIONS = 64
+local KEEP = 'Keep current'
+local CATEGORIES = { 'Guns', 'Melee', 'Utility', 'Other' }
+
+-- Name keywords used to sort a weapon into a tab. Anything that matches
+-- nothing lands in Other, so no weapon or skin is ever hidden.
+local KEYWORDS = {
+    Guns = {
+        'rifle', 'smg', 'shotgun', 'sniper', 'pistol', 'revolver', 'lmg',
+        'machine', 'carbine', 'dmr', 'bow', 'launcher', 'minigun', 'musket',
+        'railgun', 'blaster', 'tommy', 'vector', 'scout', 'magnum', 'deagle',
+        'm4', 'mp5', 'uzi', 'awp', 'gun', 'semi', 'burst', 'auto', 'nailgun',
+        'bazooka', 'rpg', 'cannon', 'flame',
+    },
+    Melee = {
+        'knife', 'sword', 'katana', 'scythe', 'axe', 'hammer', 'bat', 'club',
+        'mace', 'dagger', 'spear', 'lance', 'glaive', 'fist', 'gauntlet',
+        'wrench', 'crowbar', 'shovel', 'pickaxe', 'blade', 'saber', 'rapier',
+        'machete', 'sickle', 'staff', 'trident', 'halberd', 'cleaver', 'pan',
+        'shuriken', 'chakram', 'knuckle',
+    },
+    Utility = {
+        'grenade', 'molotov', 'medkit', 'bandage', 'flash', 'smoke', 'frag',
+        'bomb', 'trap', 'turret', 'drone', 'beacon', 'stim', 'ammo', 'kit',
+        'potion', 'bottle', 'flare', 'shield', 'deployable', 'spawner',
+    },
+}
 
 local S = {
     root = nil,
@@ -21,32 +50,37 @@ local S = {
     wset = {},
     skins = {},
     byWeapon = {},
+    cat = {},
+    byCategory = { Guns = {}, Melee = {}, Utility = {}, Other = {} },
     unassigned = 0,
     charms = {},
     finishers = {},
-    weapon = nil,
-    page = 1,
-    query = '',
     enabled = true,
     visible = true,
     applied = {},
     charmApplied = {},
     finisherApplied = {},
     status = 'starting',
+    ready = false,
+    rebuilt = false,
+    dropdowns = 0,
+    statusLabels = {},
+    refreshHooks = {},
 }
 
-local win, statusLabel, countLabel, rootLabel, pageLabel, queryBox
-local charmFromBox, charmToBox, finisherFromBox, finisherToBox
-local rowLabels = {}
-local rowButtons = {}
+local win
 
-local function fit(text, limit)
-    text = tostring(text or '')
-    limit = limit or 64
-    if #text > limit then
-        return string.sub(text, 1, limit - 3) .. '...'
+local function safe(text, limit)
+    limit = limit or 60
+    local out = tostring(text or '')
+    out = string.gsub(out, '[|\r\n]', ' ')
+    if #out > limit then
+        out = string.sub(out, 1, limit - 3) .. '...'
     end
-    return text
+    if #out == 0 then
+        out = '-'
+    end
+    return out
 end
 
 local function log(text)
@@ -56,8 +90,11 @@ end
 local function setStatus(text)
     S.status = tostring(text)
     log(S.status)
-    if statusLabel ~= nil then
-        statusLabel.Value = fit(S.status)
+    local shown = safe(S.status, 60)
+    for i = 1, #S.statusLabels do
+        pcall(function()
+            S.statusLabels[i].Value = shown
+        end)
     end
 end
 
@@ -94,6 +131,19 @@ local function resolve()
     return { scripts = scripts, assets = assets, viewmodels = vms, weapons = weapons }
 end
 
+local function categoryOf(weapon)
+    local low = string.lower(tostring(weapon or ''))
+    for _, catName in ipairs({ 'Utility', 'Melee', 'Guns' }) do
+        local words = KEYWORDS[catName]
+        for i = 1, #words do
+            if string.find(low, words[i], 1, true) ~= nil then
+                return catName
+            end
+        end
+    end
+    return 'Other'
+end
+
 local function inferWeapon(skinName, folderName, wset)
     if wset[folderName] then
         return folderName
@@ -116,12 +166,16 @@ local function scan()
     S.wset = {}
     S.skins = {}
     S.byWeapon = {}
+    S.cat = {}
+    S.byCategory = { Guns = {}, Melee = {}, Utility = {}, Other = {} }
     S.unassigned = 0
     if r == nil then
         return false
     end
+
     local weapons = {}
     local wset = {}
+
     for _, obj in ipairs(r.weapons:GetChildren()) do
         if obj.Name ~= 'Unobtainable' and obj.Name ~= 'WIP' then
             weapons[#weapons + 1] = obj.Name
@@ -129,8 +183,10 @@ local function scan()
         end
     end
     table.sort(weapons)
+
     local skins = {}
     local seen = {}
+
     for _, folder in ipairs(r.viewmodels:GetChildren()) do
         local fname = folder.Name
         if fname ~= 'Weapons' and fname ~= 'WIP' and fname ~= 'Unobtainable' then
@@ -148,9 +204,11 @@ local function scan()
             end
         end
     end
+
     table.sort(skins, function(a, b)
         return a.name < b.name
     end)
+
     local byWeapon = {}
     for _, sk in ipairs(skins) do
         local list = byWeapon[sk.weapon]
@@ -160,13 +218,22 @@ local function scan()
         end
         list[#list + 1] = sk
     end
+
+    local cat = {}
+    local byCategory = { Guns = {}, Melee = {}, Utility = {}, Other = {} }
+    for _, weapon in ipairs(weapons) do
+        local catName = categoryOf(weapon)
+        cat[weapon] = catName
+        local group = byCategory[catName]
+        group[#group + 1] = weapon
+    end
+
     S.weapons = weapons
     S.wset = wset
     S.skins = skins
     S.byWeapon = byWeapon
-    if S.weapon == nil then
-        S.weapon = weapons[1]
-    end
+    S.cat = cat
+    S.byCategory = byCategory
     return true
 end
 
@@ -193,57 +260,6 @@ local function scanCosmetics()
     table.sort(finishers)
     S.charms = charms
     S.finishers = finishers
-end
-
-local function options(list)
-    local out = {}
-    for i = 1, math.min(#list, 64) do
-        out[i] = list[i]
-    end
-    if #out == 0 then
-        out[1] = '(none)'
-    end
-    return out
-end
-
-local function currentList()
-    return S.byWeapon[S.weapon] or {}
-end
-
-local function refreshRows()
-    if rowLabels[1] == nil then
-        return
-    end
-    local list = currentList()
-    local pages = math.max(1, math.ceil(#list / ROWS))
-    if S.page > pages then
-        S.page = pages
-    end
-    if S.page < 1 then
-        S.page = 1
-    end
-    for i = 1, ROWS do
-        local sk = list[(S.page - 1) * ROWS + i]
-        if rowLabels[i] ~= nil then
-            rowLabels[i].Value = sk and fit(sk.name, 58) or '-'
-        end
-    end
-    if pageLabel ~= nil then
-        pageLabel.Value = fit(string.format('%d/%d (%d)', S.page, pages, #list))
-    end
-end
-
-local function refreshAll()
-    if countLabel ~= nil then
-        countLabel.Value = fit(string.format('%d weapons, %d skins', #S.weapons, #S.skins))
-    end
-    if rootLabel ~= nil then
-        rootLabel.Value = fit(S.root ~= nil and 'root: ViewModels found' or 'root: missing')
-    end
-    if statusLabel ~= nil then
-        statusLabel.Value = fit(S.status)
-    end
-    refreshRows()
 end
 
 local function swapChildren(a, b)
@@ -346,6 +362,23 @@ local function restoreAll()
     setStatus('restored everything')
 end
 
+local function restoreCategory(catName)
+    local restored = 0
+    for i = 1, #S.weapons do
+        local weapon = S.weapons[i]
+        if S.applied[weapon] ~= nil and S.cat[weapon] == catName then
+            if restoreWeapon(weapon) then
+                restored = restored + 1
+            end
+        end
+    end
+    if restored == 0 then
+        setStatus('nothing to restore in ' .. catName)
+    else
+        setStatus(string.format('restored %d in %s', restored, catName))
+    end
+end
+
 local function applySkin(weapon, skinName)
     if not S.enabled then
         setStatus('enable the changer first')
@@ -383,45 +416,6 @@ local function applySkin(weapon, skinName)
     end
     S.applied[weapon] = { skin = skinName, moves = moves }
     setStatus(weapon .. ' -> ' .. skinName .. ' (respawn or re-equip)')
-end
-
-local function applyQuery()
-    local text = S.query
-    if queryBox ~= nil then
-        local ok, value = pcall(function()
-            return queryBox.Value
-        end)
-        if ok and type(value) == 'string' and #value > 0 then
-            text = value
-        end
-    end
-    text = tostring(text or '')
-    if #text == 0 then
-        setStatus('type a skin name')
-        return
-    end
-    local needle = string.lower(text)
-    local exact = nil
-    local partial = nil
-    for _, sk in ipairs(S.skins) do
-        local low = string.lower(sk.name)
-        if low == needle then
-            exact = sk
-            break
-        end
-        if partial == nil and string.find(low, needle, 1, true) ~= nil then
-            partial = sk
-        end
-    end
-    local pick = exact or partial
-    if pick == nil then
-        setStatus('no skin matches ' .. text)
-        return
-    end
-    S.weapon = pick.weapon
-    S.page = 1
-    refreshRows()
-    applySkin(pick.weapon, pick.name)
 end
 
 local function cosmeticFolder(kind)
@@ -489,21 +483,17 @@ local function readBox(box, fallback)
     return fallback
 end
 
-local function applyCharm()
-    applyCosmetic('charm', readBox(charmFromBox, S.charmFrom), readBox(charmToBox, S.charmTo))
-end
-
-local function applyFinisher()
-    applyCosmetic('finisher', readBox(finisherFromBox, S.finisherFrom), readBox(finisherToBox, S.finisherTo))
-end
-
 local function dumpCatalog()
     local lines = { '=== Rivals skins ===' }
-    for _, w in ipairs(S.weapons) do
-        local list = S.byWeapon[w] or {}
-        lines[#lines + 1] = string.format('%s (%d)', w, #list)
-        for _, sk in ipairs(list) do
-            lines[#lines + 1] = '  ' .. sk.name
+    for _, catName in ipairs(CATEGORIES) do
+        local group = S.byCategory[catName] or {}
+        lines[#lines + 1] = ('--- ' .. catName .. ' ---')
+        for _, weapon in ipairs(group) do
+            local list = S.byWeapon[weapon] or {}
+            lines[#lines + 1] = string.format('%s (%d)', weapon, #list)
+            for _, sk in ipairs(list) do
+                lines[#lines + 1] = '  ' .. sk.name
+            end
         end
     end
     lines[#lines + 1] = string.format('weapons=%d skins=%d unassigned=%d charms=%d finishers=%d', #S.weapons, #S.skins, S.unassigned, #S.charms, #S.finishers)
@@ -555,106 +545,131 @@ local function probeFunctions()
     end)
 end
 
-local function buildUI()
-    win = lw.ui.window('Rivals Skins', { size = Vector2.new(620, 500) })
-    local skinsTab = win:tab('Skins')
-    local left = skinsTab:section('Apply', 'left')
-    local right = skinsTab:section('Status', 'right')
-
-    left:toggle('Enabled', true, function(on)
-        S.enabled = on
-        if not on then
-            restoreAll()
-            setStatus('disabled - restored')
-        else
-            setStatus('enabled')
+local function refreshAll()
+    for i = 1, #S.refreshHooks do
+        local ok, err = pcall(S.refreshHooks[i])
+        if not ok then
+            log('refresh error: ' .. tostring(err))
         end
-    end)
-
-    left:dropdown('Weapon', options(S.weapons), S.weapon or '(none)', function(name)
-        if name == '(none)' then
-            return
-        end
-        S.weapon = name
-        S.page = 1
-        refreshRows()
-        setStatus('weapon: ' .. name)
-    end)
-
-    queryBox = left:textbox('Skin', 'name or part of it', function(text)
-        S.query = text or ''
-    end)
-    left:button('Apply typed', applyQuery)
-    left:button('< Prev', function()
-        if S.page > 1 then
-            S.page = S.page - 1
-            refreshRows()
-        end
-    end)
-    left:button('Next >', function()
-        local pages = math.max(1, math.ceil(#currentList() / ROWS))
-        if S.page < pages then
-            S.page = S.page + 1
-            refreshRows()
-        end
-    end)
-    pageLabel = left:label('1/1')
-
-    for i = 1, ROWS do
-        rowLabels[i] = left:label('-')
-        local idx = i
-        rowButtons[i] = left:button('Use ' .. i, function()
-            local list = currentList()
-            local sk = list[(S.page - 1) * ROWS + idx]
-            if sk == nil then
-                setStatus('empty row')
-            else
-                applySkin(sk.weapon, sk.name)
-            end
+    end
+    local shown = safe(S.status, 60)
+    for i = 1, #S.statusLabels do
+        pcall(function()
+            S.statusLabels[i].Value = shown
         end)
     end
+end
 
-    countLabel = right:label('scanning')
-    rootLabel = right:label('root: ?')
-    statusLabel = right:label('starting')
-    right:separator()
-    right:button('Rescan', function()
-        scan()
-        scanCosmetics()
-        refreshAll()
-        setStatus('rescanned')
-    end)
-    right:button('Restore weapon', function()
-        if S.weapon ~= nil and restoreWeapon(S.weapon) then
-            setStatus('restored ' .. S.weapon)
-        else
-            setStatus('nothing to restore')
+local buildUI
+
+local function rebuildUI()
+    if S.rebuilt then
+        return false
+    end
+    S.rebuilt = true
+    if win ~= nil then
+        pcall(function()
+            win:destroy()
+        end)
+    end
+    buildUI()
+    return true
+end
+
+buildUI = function()
+    S.statusLabels = {}
+    S.refreshHooks = {}
+    S.dropdowns = 0
+    S.ready = false
+
+    win = lw.ui.window('Rivals Skins', { size = Vector2.new(680, 560) })
+
+    for _, catName in ipairs(CATEGORIES) do
+        local tab = win:tab(catName)
+        local left = tab:section('Skins', 'left')
+        local right = tab:section('Info', 'right')
+
+        local countLabel = right:label('counting')
+        S.refreshHooks[#S.refreshHooks + 1] = function()
+            local group = S.byCategory[catName] or {}
+            local total = 0
+            for i = 1, #group do
+                total = total + #(S.byWeapon[group[i]] or {})
+            end
+            countLabel.Value = safe(string.format('%d weapons, %d skins', #group, total), 60)
         end
-    end)
-    right:button('Restore all', restoreAll)
-    right:separator()
-    right:button('Save catalog', dumpCatalog)
-    right:button('Save tree', dumpTree)
-    right:button('Probe functions', probeFunctions)
-    right:keybind('Toggle window', Enum.KeyCode.RightShift, function()
-        if S.visible then
-            win:hide()
-        else
-            win:show()
+
+        local group = S.byCategory[catName] or {}
+        local shown = 0
+
+        for i = 1, #group do
+            local weapon = group[i]
+            local skins = S.byWeapon[weapon] or {}
+            if #skins == 0 then
+                left:label(safe(weapon .. ': no skins found', 60))
+            else
+                shown = shown + 1
+                local perPage = MAX_OPTIONS - 1
+                local pages = math.ceil(#skins / perPage)
+                for page = 1, pages do
+                    local base = (page - 1) * perPage
+                    local choices = { KEEP }
+                    for n = 1, perPage do
+                        local sk = skins[base + n]
+                        if sk == nil then
+                            break
+                        end
+                        choices[#choices + 1] = safe(sk.name, 60)
+                    end
+                    local caption = weapon
+                    if pages > 1 then
+                        caption = string.format('%s %d/%d', weapon, page, pages)
+                    end
+                    S.dropdowns = S.dropdowns + 1
+                    left:dropdown(safe(caption, 60), choices, KEEP, function(_, index)
+                        if not S.ready then
+                            return
+                        end
+                        if type(index) ~= 'number' or index <= 1 then
+                            return
+                        end
+                        local sk = skins[base + index - 1]
+                        if sk == nil then
+                            setStatus('nothing picked')
+                            return
+                        end
+                        applySkin(weapon, sk.name)
+                    end)
+                end
+            end
         end
-        S.visible = not S.visible
-    end)
+
+        if shown == 0 then
+            left:label('No skins in this group yet.')
+        end
+
+        right:separator()
+        local status = right:label(safe(S.status, 60))
+        S.statusLabels[#S.statusLabels + 1] = status
+        right:separator()
+        right:button('Restore ' .. string.lower(catName), function()
+            restoreCategory(catName)
+        end)
+        right:button('Restore all', restoreAll)
+    end
 
     local charmsTab = win:tab('Charms')
     local cl = charmsTab:section('Charms', 'left')
     local cr = charmsTab:section('Info', 'right')
-    charmFromBox = cl:textbox('Equipped', 'equipped charm name', function(text)
+    local charmFromBox = cl:textbox('Equipped', 'equipped charm name', function(text)
         S.charmFrom = text or ''
     end)
-    charmToBox = cl:textbox('Show as', 'charm to show', function(text)
+    local charmToBox = cl:textbox('Show as', 'charm to show', function(text)
         S.charmTo = text or ''
     end)
-    cl:button('Apply charm', applyCharm)
+    cl:button('Apply charm', function()
+        applyCosmetic('charm', readBox(charmFromBox, S.charmFrom), readBox(charmToBox, S.charmTo))
+    end)
     cl:button('Restore charm', function()
         if S.charmFrom ~= nil and restoreCosmetic('charm', S.charmFrom) then
             setStatus('charm restored')
@@ -664,17 +679,21 @@ local function buildUI()
     end)
     cr:label(string.format('%d charms found', #S.charms))
     cr:label('Swaps the two models children.')
+    local charmStatus = cr:label(safe(S.status, 60))
+    S.statusLabels[#S.statusLabels + 1] = charmStatus
 
     local finishersTab = win:tab('Finishers')
     local fl = finishersTab:section('Finishers', 'left')
     local fr = finishersTab:section('Info', 'right')
-    finisherFromBox = fl:textbox('Equipped', 'equipped finisher name', function(text)
+    local finisherFromBox = fl:textbox('Equipped', 'equipped finisher name', function(text)
         S.finisherFrom = text or ''
     end)
-    finisherToBox = fl:textbox('Show as', 'finisher to show', function(text)
+    local finisherToBox = fl:textbox('Show as', 'finisher to show', function(text)
         S.finisherTo = text or ''
     end)
-    fl:button('Apply finisher', applyFinisher)
+    fl:button('Apply finisher', function()
+        applyCosmetic('finisher', readBox(finisherFromBox, S.finisherFrom), readBox(finisherToBox, S.finisherTo))
+    end)
     fl:button('Restore finisher', function()
         if S.finisherFrom ~= nil and restoreCosmetic('finisher', S.finisherFrom) then
             setStatus('finisher restored')
@@ -684,15 +703,73 @@ local function buildUI()
     end)
     fr:label(string.format('%d finishers found', #S.finishers))
     fr:label('Swaps the two models children.')
+    local finisherStatus = fr:label(safe(S.status, 60))
+    S.statusLabels[#S.statusLabels + 1] = finisherStatus
+
+    local toolsTab = win:tab('Tools')
+    local tl = toolsTab:section('Changer', 'left')
+    local tr = toolsTab:section('Scan', 'right')
+
+    tl:toggle('Enabled', true, function(on)
+        S.enabled = on
+        if not on then
+            restoreAll()
+            setStatus('disabled - restored')
+        else
+            setStatus('enabled')
+        end
+    end)
+    tl:keybind('Toggle window', Enum.KeyCode.RightShift, function()
+        if S.visible then
+            win:hide()
+        else
+            win:show()
+        end
+        S.visible = not S.visible
+    end)
+    tl:button('Restore all', restoreAll)
+
+    local rootLabel = tr:label('root: ?')
+    local countsLabel = tr:label('scanning')
+    local unassignedLabel = tr:label('0 unassigned')
+    S.refreshHooks[#S.refreshHooks + 1] = function()
+        if S.root ~= nil then
+            rootLabel.Value = 'root: ViewModels found'
+        else
+            rootLabel.Value = 'root: missing'
+        end
+        countsLabel.Value = safe(string.format('%d weapons, %d skins', #S.weapons, #S.skins), 60)
+        unassignedLabel.Value = safe(string.format('%d skins not matched to a weapon', S.unassigned), 60)
+    end
+
+    tr:button('Rescan', function()
+        scan()
+        scanCosmetics()
+        if S.dropdowns == 0 and #S.weapons > 0 then
+            if rebuildUI() then
+                return
+            end
+        end
+        refreshAll()
+        setStatus(string.format('rescanned: %d weapons, %d skins', #S.weapons, #S.skins))
+    end)
+    tr:separator()
+    tr:button('Save catalog', dumpCatalog)
+    tr:button('Save tree', dumpTree)
+    tr:button('Probe functions', probeFunctions)
+
+    local toolsStatus = tr:label(safe(S.status, 60))
+    S.statusLabels[#S.statusLabels + 1] = toolsStatus
 
     win:show()
     S.visible = true
+    S.ready = true
     refreshAll()
 end
 
 task.spawn(function()
     local waited = 0
-    while waited < 60 do
+    while waited < 120 do
         if resolve() ~= nil then
             break
         end
@@ -702,9 +779,9 @@ task.spawn(function()
     scan()
     scanCosmetics()
     if S.root == nil then
-        S.status = 'No ViewModels root. Join a match, then reload this script.'
+        S.status = 'No ViewModels root yet. Join a match, then Rescan.'
     elseif #S.weapons == 0 then
-        S.status = 'No weapons found. Wait for the match, then Rescan.'
+        S.status = 'No weapons yet. Wait for the match, then Rescan.'
     else
         S.status = string.format('Ready: %d weapons, %d skins.', #S.weapons, #S.skins)
     end
