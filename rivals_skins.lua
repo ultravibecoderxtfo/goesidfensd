@@ -1,13 +1,20 @@
 -- Rivals skin changer for LinusWare (experimental port).
 -- Save as scripts/rivals_skins.lua in the LinusWare folder, then enable it.
 -- Everything is done with the Instance API, since LinusWare has no memory API.
--- Skins per weapon: PlayerScripts.Modules.ViewModels[Base<Weapon>] plus the
--- public skin list from the Rivals skin site, both resolved to real models in
--- Assets.ViewModels.<case folder>.<skin>.
--- Like the original changer, the swap is done on the template of the skin you
--- have equipped, not on the bare weapon, and the skin's own viewmodel module
--- is renamed to the name the game looks the code up by, so its animations and
--- sounds run. RightShift toggles the window.
+--
+-- What a report from the game told us and what this build does about it:
+--   * Modules/ViewModels/<Weapon> is one folder per weapon with a handful of
+--     children, so there are no per-skin code modules to rename. The skin's
+--     sounds and animations live in the weapon viewmodel module's tables, so
+--     this build requires that module and copies the chosen skin's SoundId /
+--     AnimationId onto the entries the game actually plays.
+--   * The skin models hold no Sound objects, so swapping model children can
+--     only change the look - the audio has to come from those config tables.
+--   * Skins per weapon: Modules.ViewModels[Base<Weapon>] plus the public skin
+--     list from the Rivals skin site, resolved to models in
+--     Assets.ViewModels.<case folder>.<skin>.
+-- RightShift toggles the window. Tools -> Probe module dumps the real shape of
+-- the viewmodel module so the audio step can be finished if it misses.
 
 if type(lw) ~= 'table' or type(lw.ui) ~= 'table' then
     warn('[RivalsSkins] LinusWare API not found.')
@@ -132,6 +139,16 @@ local function normName(text)
     local out = string.lower(tostring(text or ''))
     out = string.gsub(out, '[^%w]', '')
     return out
+end
+
+local function classNameOf(value)
+    local ok, class = pcall(function()
+        return value.ClassName
+    end)
+    if ok and type(class) == 'string' then
+        return class
+    end
+    return nil
 end
 
 local function resolve()
@@ -294,6 +311,30 @@ local function countSounds(inst)
     return n
 end
 
+-- The held viewmodel names, used to find out which skin the game is rendering.
+local function heldNames()
+    local out = {}
+    local ws = game:GetService('Workspace')
+    local vms = ws and childOf(ws, 'ViewModels')
+    local fp = vms and childOf(vms, 'FirstPerson')
+    if fp == nil then
+        return out
+    end
+    local ok, kids = pcall(function()
+        return fp:GetChildren()
+    end)
+    if not ok or type(kids) ~= 'table' then
+        return out
+    end
+    for _, obj in ipairs(kids) do
+        out[#out + 1] = obj.Name
+        if #out >= 6 then
+            break
+        end
+    end
+    return out
+end
+
 -- The skin you have equipped, read from the held viewmodel's name
 -- ("<part> - <weapon> - <skin>"), like the original changer does.
 local function equippedSkin(weapon)
@@ -403,7 +444,7 @@ local function scan()
                     local hit = findModel(obj.Name)
                     if hit ~= nil then
                         found[hit.name] = hit
-                    elseif #unresolved < 60 then
+                    elseif obj.Name ~= weapon and #unresolved < 60 then
                         unresolved[#unresolved + 1] = obj.Name .. ' (' .. weapon .. ')'
                     end
                 end
@@ -726,11 +767,24 @@ local function undoRename(rec)
     end)
 end
 
+local function undoAudio(list)
+    if list == nil then
+        return
+    end
+    for i = #list, 1, -1 do
+        local a = list[i]
+        pcall(function()
+            a.inst[a.prop] = a.old
+        end)
+    end
+end
+
 local function restoreWeapon(weapon)
     local rec = S.applied[weapon]
     if rec == nil then
         return false
     end
+    undoAudio(rec.audio)
     if rec.names ~= nil then
         for i = #rec.names, 1, -1 do
             undoRename(rec.names[i])
@@ -873,6 +927,128 @@ local function redirectEffects(key, skinName, names)
     return count
 end
 
+-- The viewmodel modules of one weapon: each ModuleScript's required table.
+local function requireTables(folder)
+    local out = {}
+    if folder == nil then
+        return out
+    end
+    local ok, kids = pcall(function()
+        return folder:GetChildren()
+    end)
+    if not ok or type(kids) ~= 'table' then
+        return out
+    end
+    for _, obj in ipairs(kids) do
+        if obj.ClassName == 'ModuleScript' then
+            local okReq, value = pcall(require, obj)
+            if okReq and type(value) == 'table' then
+                out[#out + 1] = { name = obj.Name, value = value }
+            end
+        end
+    end
+    return out
+end
+
+local function collectAudio(value, depth, path, out, budget)
+    if value == nil or depth > 4 or budget.n > 700 then
+        return
+    end
+    local class = classNameOf(value)
+    if class ~= nil then
+        if class == 'Sound' then
+            out[#out + 1] = { inst = value, prop = 'SoundId', path = path }
+        elseif class == 'Animation' then
+            out[#out + 1] = { inst = value, prop = 'AnimationId', path = path }
+        end
+        return
+    end
+    if type(value) ~= 'table' then
+        return
+    end
+    for k, v in pairs(value) do
+        budget.n = budget.n + 1
+        if budget.n > 700 then
+            return
+        end
+        collectAudio(v, depth + 1, path .. '.' .. tostring(k), out, budget)
+    end
+end
+
+local function findTable(root, name, depth, budget)
+    if type(root) ~= 'table' or depth > 3 or budget.n > 900 then
+        return nil
+    end
+    local want = normName(name)
+    for k, v in pairs(root) do
+        budget.n = budget.n + 1
+        if type(v) == 'table' and normName(k) == want then
+            return v
+        end
+    end
+    for _, v in pairs(root) do
+        if type(v) == 'table' then
+            local hit = findTable(v, name, depth + 1, budget)
+            if hit ~= nil then
+                return hit
+            end
+        end
+    end
+    return nil
+end
+
+-- Copy the chosen skin's sound and animation ids onto the config the game
+-- actually plays, which is the one belonging to the name it renders.
+local function applyAudio(weapon, key, skinName, rec)
+    local folder = codeFolder(weapon)
+    if folder == nil then
+        return 0, { 'no code folder' }
+    end
+    local tables = requireTables(folder)
+    if #tables == 0 then
+        return 0, { 'no readable module in ' .. folder.Name }
+    end
+    local changed = 0
+    local notes = {}
+    for _, entry in ipairs(tables) do
+        local skinCfg = findTable(entry.value, skinName, 0, { n = 0 })
+        local baseCfg = findTable(entry.value, key, 0, { n = 0 })
+        if skinCfg == nil then
+            notes[#notes + 1] = entry.name .. ': no ' .. skinName
+        elseif baseCfg == nil then
+            notes[#notes + 1] = entry.name .. ': no ' .. key
+        elseif skinCfg == baseCfg then
+            notes[#notes + 1] = entry.name .. ': same config'
+        else
+            local skinAssets = {}
+            collectAudio(skinCfg, 0, skinName, skinAssets, { n = 0 })
+            local baseAssets = {}
+            collectAudio(baseCfg, 0, key, baseAssets, { n = 0 })
+            local pairsCount = math.min(#skinAssets, #baseAssets)
+            for i = 1, pairsCount do
+                local from = skinAssets[i]
+                local to = baseAssets[i]
+                if from.prop == to.prop and from.inst.ClassName == to.inst.ClassName then
+                    local okOld, old = pcall(function()
+                        return to.inst[to.prop]
+                    end)
+                    if okOld then
+                        local okSet = pcall(function()
+                            to.inst[to.prop] = from.inst[from.prop]
+                        end)
+                        if okSet then
+                            rec.audio[#rec.audio + 1] = { inst = to.inst, prop = to.prop, old = old }
+                            changed = changed + 1
+                        end
+                    end
+                end
+            end
+            notes[#notes + 1] = string.format('%s: %d ids', entry.name, pairsCount)
+        end
+    end
+    return changed, notes
+end
+
 local function applySkin(weapon, skinName)
     if not S.enabled then
         setStatus('enable the changer first')
@@ -954,9 +1130,6 @@ local function applySkin(weapon, skinName)
         return
     end
 
-    local modelSounds = countSounds(model)
-    local baseSounds = countSounds(target)
-
     local moves = swapChildren(target, model)
     if moves == nil then
         setStatus('swap refused: ' .. skinName)
@@ -964,32 +1137,41 @@ local function applySkin(weapon, skinName)
     end
 
     local names = {}
+    local record = { skin = skinName, moves = moves, names = names, base = key, audio = {} }
+    S.applied[weapon] = record
+
     local coded = false
     local note = 'off'
+    local audioCount = 0
+    local audioNotes = {}
     if S.codeOn then
         coded, note = redirectCode(weapon, key, skinName, names)
+        audioCount, audioNotes = applyAudio(weapon, key, skinName, record)
     end
     local effects = redirectEffects(key, skinName, names)
-    S.applied[weapon] = { skin = skinName, moves = moves, names = names, base = key }
+
     S.last = {
         weapon = weapon,
         skin = skinName,
         base = key,
         code = note,
         folder = codeFolder(weapon) ~= nil and codeFolder(weapon).Name or '?',
-        sounds = modelSounds,
-        baseSounds = baseSounds,
+        audio = audioCount,
+        audioNotes = audioNotes,
         effects = effects,
     }
 
     local extra = ''
-    if coded then
-        extra = extra .. ' + ' .. note
+    if audioCount > 0 then
+        extra = extra .. string.format(' + %d audio ids', audioCount)
     end
     if effects > 0 then
         extra = extra .. string.format(' + %d effects', effects)
     end
-    setStatus(weapon .. ' -> ' .. skinName .. extra .. string.format(' (sounds %d/%d)', modelSounds, baseSounds))
+    if coded then
+        extra = extra .. ' + code'
+    end
+    setStatus(weapon .. ' -> ' .. skinName .. extra)
 end
 
 local function cosmeticFolder(kind)
@@ -1077,6 +1259,29 @@ local function catalogText()
     return table.concat(lines, string.char(10))
 end
 
+local function folderChildren(folder, limit)
+    if folder == nil then
+        return 'missing'
+    end
+    local ok, kids = pcall(function()
+        return folder:GetChildren()
+    end)
+    if not ok or type(kids) ~= 'table' then
+        return 'unreadable'
+    end
+    local out = {}
+    for _, obj in ipairs(kids) do
+        out[#out + 1] = obj.Name .. ' [' .. tostring(obj.ClassName) .. ']'
+        if #out >= (limit or 8) then
+            break
+        end
+    end
+    if #out == 0 then
+        return 'empty'
+    end
+    return table.concat(out, ', ')
+end
+
 local function reportText()
     local lines = { '=== RivalsSkins report ===' }
     local r = S.root
@@ -1087,13 +1292,12 @@ local function reportText()
         lines[#lines + 1] = 'code: ' .. (r.codeVms ~= nil and 'Modules/ViewModels ok' or 'Modules/ViewModels missing')
         local folder = codeFolder(S.weapons[1] or '')
         if folder ~= nil then
-            local okKids, kids = pcall(function()
-                return folder:GetChildren()
-            end)
-            local n = okKids and type(kids) == 'table' and #kids or 0
-            lines[#lines + 1] = string.format('first code folder: %s (%d children)', folder.Name, n)
+            lines[#lines + 1] = string.format('first code folder: %s (%d children)', folder.Name, select('#', folder:GetChildren()))
+            lines[#lines + 1] = '  ' .. folderChildren(folder, 8)
         end
     end
+    local held = heldNames()
+    lines[#lines + 1] = 'held viewmodels: ' .. (#held > 0 and table.concat(held, ', ') or 'none')
     lines[#lines + 1] = string.format('weapons=%d skins=%d unresolved=%d site+%d site-missing=%d', #S.weapons, #S.skins, #S.unresolved, S.siteAdded, S.siteMissing)
     for i = 1, math.min(#S.unresolved, 25) do
         lines[#lines + 1] = 'no model for code entry: ' .. S.unresolved[i]
@@ -1102,9 +1306,86 @@ local function reportText()
     if last ~= nil then
         lines[#lines + 1] = string.format('last: %s -> %s (base %s)', last.weapon, last.skin, last.base)
         lines[#lines + 1] = string.format('code: %s [folder %s]', last.code, last.folder)
-        lines[#lines + 1] = string.format('sounds in skin model=%d, in base=%d, effects=%d', last.sounds, last.baseSounds, last.effects)
+        lines[#lines + 1] = string.format('audio ids copied: %d, effects renamed: %d', last.audio or 0, last.effects or 0)
+        local notes = last.audioNotes or {}
+        for i = 1, math.min(#notes, 6) do
+            lines[#lines + 1] = 'audio: ' .. notes[i]
+        end
     end
     return table.concat(lines, string.char(10))
+end
+
+local function describeValue(value, depth, indent, lines, budget)
+    if #lines > 380 or budget.n > 900 then
+        return
+    end
+    local class = classNameOf(value)
+    if class ~= nil and depth > 0 then
+        local extra = ''
+        if class == 'Sound' then
+            extra = ' SoundId=' .. safe(tostring(value.SoundId), 50)
+        elseif class == 'Animation' then
+            extra = ' AnimationId=' .. safe(tostring(value.AnimationId), 50)
+        end
+        lines[#lines + 1] = indent .. class .. ' "' .. safe(tostring(value.Name or '?'), 40) .. '"' .. extra
+        return
+    end
+    if type(value) ~= 'table' then
+        return
+    end
+    for k, v in pairs(value) do
+        budget.n = budget.n + 1
+        if #lines > 380 then
+            return
+        end
+        local childClass = classNameOf(v)
+        if childClass ~= nil then
+            local extra = ''
+            if childClass == 'Sound' then
+                extra = ' SoundId=' .. safe(tostring(v.SoundId), 50)
+            elseif childClass == 'Animation' then
+                extra = ' AnimationId=' .. safe(tostring(v.AnimationId), 50)
+            end
+            lines[#lines + 1] = indent .. tostring(k) .. ' -> ' .. childClass .. ' "' .. safe(tostring(v.Name or '?'), 40) .. '"' .. extra
+        elseif type(v) == 'table' then
+            lines[#lines + 1] = indent .. tostring(k) .. ' -> table'
+            if depth < 3 then
+                describeValue(v, depth + 1, indent .. '  ', lines, budget)
+            end
+        elseif type(v) == 'string' then
+            lines[#lines + 1] = indent .. tostring(k) .. ' = "' .. safe(v, 50) .. '"'
+        else
+            lines[#lines + 1] = indent .. tostring(k) .. ' = ' .. tostring(v)
+        end
+    end
+end
+
+local function moduleDump()
+    local weapon = (S.last and S.last.weapon) or S.weapons[1]
+    local lines = { '=== ViewModels module dump: ' .. tostring(weapon) .. ' ===' }
+    local folder = codeFolder(weapon or '')
+    if folder == nil then
+        lines[#lines + 1] = 'code folder: missing'
+        return table.concat(lines, string.char(10))
+    end
+    lines[#lines + 1] = string.format('folder %s (%d children)', folder.Name, select('#', folder:GetChildren()))
+    lines[#lines + 1] = '  ' .. folderChildren(folder, 12)
+    local tables = requireTables(folder)
+    lines[#lines + 1] = string.format('readable modules: %d', #tables)
+    for _, entry in ipairs(tables) do
+        lines[#lines + 1] = '--- module ' .. entry.name .. ' ---'
+        describeValue(entry.value, 1, '  ', lines, { n = 0 })
+    end
+    return table.concat(lines, string.char(10))
+end
+
+local function copyModuleDump()
+    local ok = pcall(setclipboard, moduleDump())
+    if ok then
+        setStatus('module dump copied - paste it in chat')
+    else
+        setStatus('copy failed')
+    end
 end
 
 local function dumpCatalog()
@@ -1354,12 +1635,12 @@ buildUI = function()
             setStatus('enabled')
         end
     end)
-    tl:toggle('Skin code and sounds', true, function(on)
+    tl:toggle('Skin sounds and animations', true, function(on)
         S.codeOn = on
         if not on then
             restoreAll()
         end
-        setStatus(on and 'skin code on - re-pick the skin' or 'skin code off - re-pick the skin')
+        setStatus(on and 'audio on - re-pick the skin' or 'audio off - re-pick the skin')
     end)
     tl:keybind('Toggle window', Enum.KeyCode.RightShift, function()
         if S.visible then
@@ -1423,6 +1704,7 @@ buildUI = function()
     end)
     tr:separator()
     tr:button('Copy report', copyReport)
+    tr:button('Copy module dump', copyModuleDump)
     tr:button('Copy catalog', copyCatalog)
     tr:button('Save catalog', dumpCatalog)
     tr:button('Save tree', dumpTree)
