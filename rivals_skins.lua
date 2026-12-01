@@ -1,11 +1,9 @@
 -- Rivals skin changer for LinusWare (experimental port).
 -- Save as scripts/rivals_skins.lua in the LinusWare folder, then enable it.
--- The original rivals_shit.lua is built on memory_read/memory_write and raw
--- offsets, which LinusWare does not expose. This port instead swaps the
--- children of the game's ViewModel templates through the Instance API.
--- Every weapon - gun, melee or utility - gets its own dropdown listing all of
--- its skins, grouped into Guns / Melee / Utility / Other tabs.
--- RightShift toggles this window while the LinusWare menu is open.
+-- The original rivals_shit.lua swaps the same ViewModel templates through raw
+-- memory; this port does the same swap through the Instance API.
+-- Every weapon (gun, melee or utility) gets its own dropdown listing all of
+-- its skins. RightShift toggles this window while the LinusWare menu is open.
 
 if type(lw) ~= 'table' or type(lw.ui) ~= 'table' then
     warn('[RivalsSkins] LinusWare API not found.')
@@ -18,31 +16,26 @@ local StarterPlayer = game:GetService('StarterPlayer')
 
 local MAX_OPTIONS = 64
 local KEEP = 'Keep current'
-local CATEGORIES = { 'Guns', 'Melee', 'Utility', 'Other' }
+local CATEGORIES = { 'Guns', 'Melee', 'Utility' }
 
--- Name keywords used to sort a weapon into a tab. Anything that matches
--- nothing lands in Other, so no weapon or skin is ever hidden.
-local KEYWORDS = {
-    Guns = {
-        'rifle', 'smg', 'shotgun', 'sniper', 'pistol', 'revolver', 'lmg',
-        'machine', 'carbine', 'dmr', 'bow', 'launcher', 'minigun', 'musket',
-        'railgun', 'blaster', 'tommy', 'vector', 'scout', 'magnum', 'deagle',
-        'm4', 'mp5', 'uzi', 'awp', 'gun', 'semi', 'burst', 'auto', 'nailgun',
-        'bazooka', 'rpg', 'cannon', 'flame',
-    },
-    Melee = {
-        'knife', 'sword', 'katana', 'scythe', 'axe', 'hammer', 'bat', 'club',
-        'mace', 'dagger', 'spear', 'lance', 'glaive', 'fist', 'gauntlet',
-        'wrench', 'crowbar', 'shovel', 'pickaxe', 'blade', 'saber', 'rapier',
-        'machete', 'sickle', 'staff', 'trident', 'halberd', 'cleaver', 'pan',
-        'shuriken', 'chakram', 'knuckle',
-    },
-    Utility = {
-        'grenade', 'molotov', 'medkit', 'bandage', 'flash', 'smoke', 'frag',
-        'bomb', 'trap', 'turret', 'drone', 'beacon', 'stim', 'ammo', 'kit',
-        'potion', 'bottle', 'flare', 'shield', 'deployable', 'spawner',
-    },
-}
+-- The weapon categories the game itself ships with (taken from the original
+-- rivals_shit.lua), so a weapon is never guessed into the wrong tab.
+local KNOWN_CATEGORY = {}
+local function cat(list, name)
+    for w in string.gmatch(list, '[^|]+') do
+        KNOWN_CATEGORY[w] = name
+    end
+end
+
+cat('Assault Rifle|Burst Rifle|Energy Rifle|Permafrost|Wildcat|Distortion|Gunblade|Paintball Gun|Flamethrower', 'Guns')
+cat('Sniper|Bow|Crossbow', 'Guns')
+cat('Shotgun|Shorty', 'Guns')
+cat('Handgun|Energy Pistols|Revolver|Uzi|Spray|Flare Gun|Exogun|Slingshot|Warper|Daggers|Glass Cannon', 'Guns')
+cat('Minigun|RPG|Grenade Launcher', 'Guns')
+cat('Knife|Katana|Fists|Battle Axe|Maul|Chainsaw|Scythe|Spear|Trowel|Riot Shield', 'Melee')
+
+local GUN_WORDS = { 'rifle', 'shotgun', 'sniper', 'pistol', 'revolver', 'minigun', 'launcher', 'smg', 'gun', 'bow', 'uzi', 'rpg', 'carbine' }
+local MELEE_WORDS = { 'knife', 'sword', 'katana', 'scythe', 'spear', 'chainsaw', 'maul', 'axe', 'dagger', 'hammer', 'shield', 'fist', 'staff', 'halberd' }
 
 local S = {
     root = nil,
@@ -51,8 +44,9 @@ local S = {
     skins = {},
     byWeapon = {},
     cat = {},
-    byCategory = { Guns = {}, Melee = {}, Utility = {}, Other = {} },
+    byCategory = { Guns = {}, Melee = {}, Utility = {} },
     unassigned = 0,
+    unassignedSamples = {},
     charms = {},
     finishers = {},
     enabled = true,
@@ -62,7 +56,8 @@ local S = {
     finisherApplied = {},
     status = 'starting',
     ready = false,
-    rebuilt = false,
+    rebuilds = 0,
+    builtSignature = '',
     dropdowns = 0,
     statusLabels = {},
     refreshHooks = {},
@@ -131,32 +126,58 @@ local function resolve()
     return { scripts = scripts, assets = assets, viewmodels = vms, weapons = weapons }
 end
 
-local function categoryOf(weapon)
-    local low = string.lower(tostring(weapon or ''))
-    for _, catName in ipairs({ 'Utility', 'Melee', 'Guns' }) do
-        local words = KEYWORDS[catName]
-        for i = 1, #words do
-            if string.find(low, words[i], 1, true) ~= nil then
-                return catName
-            end
-        end
+local function isWordChar(ch)
+    if ch == '' then
+        return false
     end
-    return 'Other'
+    return string.find(ch, '%w') ~= nil
 end
 
-local function inferWeapon(skinName, folderName, wset)
-    if wset[folderName] then
-        return folderName
+-- True when word appears in text as its own word, so 'Assault Rifle' matches
+-- "Neon Assault Rifle" and "Assault Rifle Gold", but 'Bow' misses "Bowling".
+local function wordIn(text, word)
+    if #word == 0 then
+        return false
     end
-    local best = nil
-    for weapon in pairs(wset) do
-        if string.sub(skinName, 1, #weapon) == weapon then
-            if best == nil or #weapon > #best then
-                best = weapon
-            end
+    local at = 1
+    while at <= #text do
+        local found = string.find(text, word, at, true)
+        if found == nil then
+            return false
+        end
+        local before = ''
+        if found > 1 then
+            before = string.sub(text, found - 1, found - 1)
+        end
+        local after = ''
+        if found + #word <= #text then
+            after = string.sub(text, found + #word, found + #word)
+        end
+        if not isWordChar(before) and not isWordChar(after) then
+            return true
+        end
+        at = found + 1
+    end
+    return false
+end
+
+local function categoryOf(weapon)
+    local known = KNOWN_CATEGORY[weapon]
+    if known ~= nil then
+        return known
+    end
+    local low = string.lower(tostring(weapon or ''))
+    for i = 1, #GUN_WORDS do
+        if string.find(low, GUN_WORDS[i], 1, true) ~= nil then
+            return 'Guns'
         end
     end
-    return best
+    for i = 1, #MELEE_WORDS do
+        if string.find(low, MELEE_WORDS[i], 1, true) ~= nil then
+            return 'Melee'
+        end
+    end
+    return 'Utility'
 end
 
 local function scan()
@@ -167,8 +188,9 @@ local function scan()
     S.skins = {}
     S.byWeapon = {}
     S.cat = {}
-    S.byCategory = { Guns = {}, Melee = {}, Utility = {}, Other = {} }
+    S.byCategory = { Guns = {}, Melee = {}, Utility = {} }
     S.unassigned = 0
+    S.unassignedSamples = {}
     if r == nil then
         return false
     end
@@ -176,7 +198,13 @@ local function scan()
     local weapons = {}
     local wset = {}
 
-    for _, obj in ipairs(r.weapons:GetChildren()) do
+    local okList, list = pcall(function()
+        return r.weapons:GetChildren()
+    end)
+    if not okList or type(list) ~= 'table' then
+        return false
+    end
+    for _, obj in ipairs(list) do
         if obj.Name ~= 'Unobtainable' and obj.Name ~= 'WIP' then
             weapons[#weapons + 1] = obj.Name
             wset[obj.Name] = true
@@ -184,21 +212,80 @@ local function scan()
     end
     table.sort(weapons)
 
+    -- longest weapon name first, so 'Assault Rifle' wins over 'Rifle'
+    local order = {}
+    for i = 1, #weapons do
+        order[i] = weapons[i]
+    end
+    table.sort(order, function(a, b)
+        if #a ~= #b then
+            return #a > #b
+        end
+        return a < b
+    end)
+
     local skins = {}
     local seen = {}
+    local samples = {}
 
-    for _, folder in ipairs(r.viewmodels:GetChildren()) do
+    local function addSkin(obj, folderName, containerName)
+        local name = obj.Name
+        local weapon = nil
+        if wset[folderName] then
+            weapon = folderName
+        elseif containerName ~= nil and wset[containerName] then
+            weapon = containerName
+        else
+            local low = string.lower(name)
+            for i = 1, #order do
+                local w = order[i]
+                if wordIn(low, string.lower(w)) then
+                    weapon = w
+                    break
+                end
+            end
+        end
+        if weapon == nil then
+            S.unassigned = S.unassigned + 1
+            if #samples < 40 then
+                samples[#samples + 1] = name .. ' [' .. folderName .. ']'
+            end
+            return
+        end
+        local key = weapon .. '::' .. name
+        if seen[key] == nil then
+            seen[key] = true
+            skins[#skins + 1] = { name = name, folder = folderName, obj = obj, weapon = weapon }
+        end
+    end
+
+    local okFolders, folders = pcall(function()
+        return r.viewmodels:GetChildren()
+    end)
+    if not okFolders or type(folders) ~= 'table' then
+        return false
+    end
+
+    for _, folder in ipairs(folders) do
         local fname = folder.Name
         if fname ~= 'Weapons' and fname ~= 'WIP' and fname ~= 'Unobtainable' then
-            for _, obj in ipairs(folder:GetChildren()) do
-                local name = obj.Name
-                if not seen[name] then
-                    local weapon = inferWeapon(name, fname, wset)
-                    if weapon == nil then
-                        S.unassigned = S.unassigned + 1
+            local okKids, kids = pcall(function()
+                return folder:GetChildren()
+            end)
+            if okKids and type(kids) == 'table' then
+                for _, obj in ipairs(kids) do
+                    local nested = (not wset[fname]) and wset[obj.Name] and obj.ClassName == 'Folder'
+                    if nested then
+                        local okSub, subs = pcall(function()
+                            return obj:GetChildren()
+                        end)
+                        if okSub and type(subs) == 'table' then
+                            for _, sub in ipairs(subs) do
+                                addSkin(sub, fname, obj.Name)
+                            end
+                        end
                     else
-                        seen[name] = true
-                        skins[#skins + 1] = { name = name, folder = fname, obj = obj, weapon = weapon }
+                        addSkin(obj, fname, nil)
                     end
                 end
             end
@@ -206,24 +293,29 @@ local function scan()
     end
 
     table.sort(skins, function(a, b)
-        return a.name < b.name
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        local x = a.folder == a.weapon and 1 or 0
+        local y = b.folder == b.weapon and 1 or 0
+        return x > y
     end)
 
     local byWeapon = {}
     for _, sk in ipairs(skins) do
-        local list = byWeapon[sk.weapon]
-        if list == nil then
-            list = {}
-            byWeapon[sk.weapon] = list
+        local group = byWeapon[sk.weapon]
+        if group == nil then
+            group = {}
+            byWeapon[sk.weapon] = group
         end
-        list[#list + 1] = sk
+        group[#group + 1] = sk
     end
 
-    local cat = {}
-    local byCategory = { Guns = {}, Melee = {}, Utility = {}, Other = {} }
+    local cats = {}
+    local byCategory = { Guns = {}, Melee = {}, Utility = {} }
     for _, weapon in ipairs(weapons) do
         local catName = categoryOf(weapon)
-        cat[weapon] = catName
+        cats[weapon] = catName
         local group = byCategory[catName]
         group[#group + 1] = weapon
     end
@@ -232,9 +324,14 @@ local function scan()
     S.wset = wset
     S.skins = skins
     S.byWeapon = byWeapon
-    S.cat = cat
+    S.cat = cats
     S.byCategory = byCategory
+    S.unassignedSamples = samples
     return true
+end
+
+local function signature()
+    return string.format('%d/%d', #S.weapons, #S.skins)
 end
 
 local function scanCosmetics()
@@ -244,16 +341,26 @@ local function scanCosmetics()
     if r ~= nil then
         local cf = childOf(r.assets, 'Charms')
         if cf ~= nil then
-            for _, obj in ipairs(cf:GetChildren()) do
-                charms[#charms + 1] = obj.Name
+            local ok, kids = pcall(function()
+                return cf:GetChildren()
+            end)
+            if ok and type(kids) == 'table' then
+                for _, obj in ipairs(kids) do
+                    charms[#charms + 1] = obj.Name
+                end
             end
         end
     end
     local modules = childOf(ReplicatedStorage, 'Modules')
     local ff = modules and childOf(modules, 'Finishers')
     if ff ~= nil then
-        for _, obj in ipairs(ff:GetChildren()) do
-            finishers[#finishers + 1] = obj.Name
+        local ok, kids = pcall(function()
+            return ff:GetChildren()
+        end)
+        if ok and type(kids) == 'table' then
+            for _, obj in ipairs(kids) do
+                finishers[#finishers + 1] = obj.Name
+            end
         end
     end
     table.sort(charms)
@@ -384,13 +491,13 @@ local function applySkin(weapon, skinName)
         setStatus('enable the changer first')
         return
     end
-    local list = S.byWeapon[weapon]
-    if list == nil then
+    local group = S.byWeapon[weapon]
+    if group == nil then
         setStatus('no skins for ' .. tostring(weapon))
         return
     end
     local entry = nil
-    for _, sk in ipairs(list) do
+    for _, sk in ipairs(group) do
         if sk.name == skinName then
             entry = sk
             break
@@ -483,25 +590,41 @@ local function readBox(box, fallback)
     return fallback
 end
 
-local function dumpCatalog()
+local function catalogText()
     local lines = { '=== Rivals skins ===' }
     for _, catName in ipairs(CATEGORIES) do
         local group = S.byCategory[catName] or {}
-        lines[#lines + 1] = ('--- ' .. catName .. ' ---')
+        lines[#lines + 1] = '--- ' .. catName .. ' ---'
         for _, weapon in ipairs(group) do
-            local list = S.byWeapon[weapon] or {}
-            lines[#lines + 1] = string.format('%s (%d)', weapon, #list)
-            for _, sk in ipairs(list) do
-                lines[#lines + 1] = '  ' .. sk.name
+            local skins = S.byWeapon[weapon] or {}
+            lines[#lines + 1] = string.format('%s (%d)', weapon, #skins)
+            for _, sk in ipairs(skins) do
+                lines[#lines + 1] = '  ' .. sk.name .. '  [' .. sk.folder .. ']'
             end
         end
     end
     lines[#lines + 1] = string.format('weapons=%d skins=%d unassigned=%d charms=%d finishers=%d', #S.weapons, #S.skins, S.unassigned, #S.charms, #S.finishers)
-    local ok = pcall(writefile, 'rivals_skins_catalog.txt', table.concat(lines, string.char(10)))
+    for i = 1, #S.unassignedSamples do
+        lines[#lines + 1] = 'unassigned: ' .. S.unassignedSamples[i]
+    end
+    return table.concat(lines, string.char(10))
+end
+
+local function dumpCatalog()
+    local ok = pcall(writefile, 'rivals_skins_catalog.txt', catalogText())
     if ok then
         setStatus('catalog saved to workspace file')
     else
         setStatus('catalog write failed')
+    end
+end
+
+local function copyCatalog()
+    local ok = pcall(setclipboard, catalogText())
+    if ok then
+        setStatus('catalog copied - paste it in chat')
+    else
+        setStatus('copy failed')
     end
 end
 
@@ -563,17 +686,12 @@ end
 local buildUI
 
 local function rebuildUI()
-    if S.rebuilt then
-        return false
-    end
-    S.rebuilt = true
     if win ~= nil then
         pcall(function()
             win:destroy()
         end)
     end
     buildUI()
-    return true
 end
 
 buildUI = function()
@@ -649,8 +767,8 @@ buildUI = function()
         end
 
         right:separator()
-        local status = right:label(safe(S.status, 60))
-        S.statusLabels[#S.statusLabels + 1] = status
+        local statusLabel = right:label(safe(S.status, 60))
+        S.statusLabels[#S.statusLabels + 1] = statusLabel
         right:separator()
         right:button('Restore ' .. string.lower(catName), function()
             restoreCategory(catName)
@@ -745,15 +863,16 @@ buildUI = function()
     tr:button('Rescan', function()
         scan()
         scanCosmetics()
-        if S.dropdowns == 0 and #S.weapons > 0 then
-            if rebuildUI() then
-                return
-            end
+        if signature() ~= S.builtSignature and S.rebuilds < 2 then
+            S.rebuilds = S.rebuilds + 1
+            rebuildUI()
+            return
         end
         refreshAll()
         setStatus(string.format('rescanned: %d weapons, %d skins', #S.weapons, #S.skins))
     end)
     tr:separator()
+    tr:button('Copy catalog', copyCatalog)
     tr:button('Save catalog', dumpCatalog)
     tr:button('Save tree', dumpTree)
     tr:button('Probe functions', probeFunctions)
@@ -764,17 +883,28 @@ buildUI = function()
     win:show()
     S.visible = true
     S.ready = true
+    S.builtSignature = signature()
     refreshAll()
 end
 
 task.spawn(function()
     local waited = 0
-    while waited < 120 do
-        if resolve() ~= nil then
+    local last = nil
+    local stable = 0
+    while waited < 90 do
+        local ok = scan()
+        local sig = signature()
+        if ok and sig == last and #S.weapons > 0 then
+            stable = stable + 1
+        else
+            stable = 0
+        end
+        last = sig
+        if stable >= 1 and (#S.weapons >= 4 or waited >= 45) then
             break
         end
-        task.wait(0.5)
-        waited = waited + 0.5
+        task.wait(1)
+        waited = waited + 1
     end
     scan()
     scanCosmetics()
