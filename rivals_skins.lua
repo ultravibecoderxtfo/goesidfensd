@@ -1,11 +1,13 @@
 -- Rivals skin changer for LinusWare (experimental port).
 -- Save as scripts/rivals_skins.lua in the LinusWare folder, then enable it.
 -- Everything is done with the Instance API, since LinusWare has no memory API.
--- Skin list per weapon: PlayerScripts.Modules.ViewModels[Base<Weapon>].
--- Models: Assets.ViewModels.<case folder>.<skin>.
--- Animations and sounds: the skin's own viewmodel module is renamed to the
--- name the game looks the code up by, and the effect folders get the same.
--- RightShift toggles the window while the LinusWare menu is open.
+-- Skins per weapon: PlayerScripts.Modules.ViewModels[Base<Weapon>] plus the
+-- public skin list from the Rivals skin site, both resolved to real models in
+-- Assets.ViewModels.<case folder>.<skin>.
+-- Like the original changer, the swap is done on the template of the skin you
+-- have equipped, not on the bare weapon, and the skin's own viewmodel module
+-- is renamed to the name the game looks the code up by, so its animations and
+-- sounds run. RightShift toggles the window.
 
 if type(lw) ~= 'table' or type(lw.ui) ~= 'table' then
     warn('[RivalsSkins] LinusWare API not found.')
@@ -18,6 +20,7 @@ local StarterPlayer = game:GetService('StarterPlayer')
 local MAX_OPTIONS = 64
 local KEEP = 'Keep current'
 local CATEGORIES = { 'Guns', 'Melee', 'Utility' }
+local SITE_URL = 'https://martinikaws.github.io/rivals-skins/skin_icon_map.json'
 
 local KNOWN_CATEGORY = {}
 local function cat(list, name)
@@ -44,7 +47,6 @@ local EFFECT_PATHS = {
     'Misc/WarHornEffects', 'Projectiles', 'Throwables',
 }
 
--- Skin names that differ from the model they use (from the public changer).
 local MODEL_ALIAS = {
     ['squid flare'] = 'Banana Flare',
     ['shuriken'] = 'Shurikens',
@@ -79,6 +81,8 @@ local S = {
     statusLabels = {},
     refreshHooks = {},
     last = nil,
+    siteAdded = 0,
+    siteMissing = 0,
 }
 
 local win
@@ -290,6 +294,50 @@ local function countSounds(inst)
     return n
 end
 
+-- The skin you have equipped, read from the held viewmodel's name
+-- ("<part> - <weapon> - <skin>"), like the original changer does.
+local function equippedSkin(weapon)
+    local ws = game:GetService('Workspace')
+    local vms = ws and childOf(ws, 'ViewModels')
+    local fp = vms and childOf(vms, 'FirstPerson')
+    if fp == nil then
+        return nil
+    end
+    local ok, kids = pcall(function()
+        return fp:GetChildren()
+    end)
+    if not ok or type(kids) ~= 'table' then
+        return nil
+    end
+    local want = string.lower(weapon)
+    for _, obj in ipairs(kids) do
+        local name = obj.Name
+        local parts = {}
+        local start = 1
+        while true do
+            local a, b = string.find(name, ' - ', start, true)
+            if a == nil then
+                parts[#parts + 1] = string.sub(name, start)
+                break
+            end
+            parts[#parts + 1] = string.sub(name, start, a - 1)
+            start = b + 1
+        end
+        if #parts >= 2 then
+            for i = 1, #parts do
+                if string.lower(parts[i]) == want then
+                    local cosmetic = parts[i + 1]
+                    if cosmetic ~= nil and cosmetic ~= '' and string.lower(cosmetic) ~= want then
+                        return cosmetic
+                    end
+                    return nil
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function scan()
     local r = resolve()
     S.root = r
@@ -435,6 +483,94 @@ end
 
 local function signature()
     return string.format('%d/%d', #S.weapons, #S.skins)
+end
+
+-- The public skin list (weapon -> skins) from the site the other changer uses.
+-- The file is pretty printed, so a weapon is a key at the smallest indent and
+-- each skin is a key one level deeper.
+local function parseSiteList(text)
+    local out = {}
+    local baseIndent = nil
+    local weapon = nil
+    for line in string.gmatch(text, '[^\r\n]+') do
+        local pad = string.match(line, '^(%s*)"[^"]+":%s*{%s*$')
+        if pad ~= nil then
+            local indent = #pad
+            local name = string.match(line, '^%s*"([^"]+)":')
+            if name ~= nil then
+                if baseIndent == nil or indent < baseIndent then
+                    baseIndent = indent
+                end
+                if indent == baseIndent then
+                    weapon = name
+                    if out[weapon] == nil then
+                        out[weapon] = {}
+                    end
+                elseif weapon ~= nil then
+                    out[weapon][#out[weapon] + 1] = name
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function mergeSiteList(text)
+    local list = parseSiteList(text)
+    local added = 0
+    local missing = 0
+    local known = {}
+    for _, w in ipairs(S.weapons) do
+        known[w] = true
+    end
+    for weapon, names in pairs(list) do
+        if known[weapon] == true then
+            local group = S.byWeapon[weapon]
+            if group == nil then
+                group = {}
+                S.byWeapon[weapon] = group
+            end
+            local have = {}
+            for _, sk in ipairs(group) do
+                have[sk.name] = true
+            end
+            for i = 1, #names do
+                local name = names[i]
+                if name ~= 'Standard' and name ~= 'Default' and name ~= weapon and have[name] ~= true then
+                    local hit = findModel(name)
+                    if hit ~= nil then
+                        have[name] = true
+                        local entry = { name = hit.name, folder = hit.folder, obj = hit.obj, weapon = weapon }
+                        group[#group + 1] = entry
+                        S.skins[#S.skins + 1] = entry
+                        added = added + 1
+                    else
+                        missing = missing + 1
+                    end
+                end
+            end
+            table.sort(group, function(a, b)
+                return a.name < b.name
+            end)
+        end
+    end
+    S.siteAdded = added
+    S.siteMissing = missing
+    return added, missing
+end
+
+local function loadSiteList()
+    local ok, body = pcall(function()
+        return game:HttpGet(SITE_URL)
+    end)
+    if not ok or type(body) ~= 'string' or #body < 200 then
+        return false, 0, 0
+    end
+    local okMerge, added, missing = pcall(mergeSiteList, body)
+    if not okMerge then
+        return false, 0, 0
+    end
+    return true, added, missing
 end
 
 local function scanCosmetics()
@@ -673,16 +809,14 @@ local function codeFolder(weapon)
     return folder
 end
 
--- Put the skin's viewmodel module where the game looks the weapon's code up.
--- Two layouts exist: a folder holding a module named after the weapon next to
--- one module per skin, and a folder that is the default itself and only holds
--- per-skin modules.
-local function redirectCode(weapon, skinName, names)
+-- Put the skin's viewmodel module where the game looks up the code for the
+-- name it currently renders (the equipped skin, or the weapon when none).
+local function redirectCode(weapon, key, skinName, names)
     local folder = codeFolder(weapon)
     if folder == nil then
         return false, 'no code folder'
     end
-    local defaultMod = childOf(folder, weapon)
+    local defaultMod = childOf(folder, key)
     local skinMod = childOf(folder, skinName)
     if skinMod == nil then
         local hit = findModel(skinName)
@@ -699,14 +833,14 @@ local function redirectCode(weapon, skinName, names)
             return false, 'rename refused'
         end
         names[#names + 1] = rec
-        return true, 'swapped with default'
+        return true, 'swapped with ' .. key
     end
-    local rec = renameOne(skinMod, weapon)
+    local rec = renameOne(skinMod, key)
     if rec == nil then
         return false, 'rename refused'
     end
     names[#names + 1] = rec
-    return true, 'skin module named as weapon'
+    return true, 'skin module named ' .. key
 end
 
 local function effectFolder(path)
@@ -724,12 +858,12 @@ local function effectFolder(path)
     return at
 end
 
-local function redirectEffects(weapon, skinName, names)
+local function redirectEffects(key, skinName, names)
     local count = 0
     for i = 1, #EFFECT_PATHS do
         local folder = effectFolder(EFFECT_PATHS[i])
         if folder ~= nil then
-            local rec = renamePair(childOf(folder, weapon), childOf(folder, skinName))
+            local rec = renamePair(childOf(folder, key), childOf(folder, skinName))
             if rec ~= nil then
                 names[#names + 1] = rec
                 count = count + 1
@@ -762,9 +896,8 @@ local function applySkin(weapon, skinName)
     end
 
     local root = S.root
-    local target = root and childOf(root.weapons, weapon)
-    if target == nil then
-        setStatus('weapon template missing: ' .. tostring(weapon))
+    if root == nil then
+        setStatus('no root')
         return
     end
 
@@ -779,6 +912,26 @@ local function applySkin(weapon, skinName)
     end
     if S.applied[weapon] ~= nil then
         restoreWeapon(weapon)
+    end
+
+    -- the game renders the equipped skin's template, not the bare weapon
+    local key = weapon
+    local target = childOf(root.weapons, weapon)
+    local held = equippedSkin(weapon)
+    if held ~= nil and string.lower(held) ~= string.lower(weapon) then
+        local hit = findModel(held)
+        if hit ~= nil then
+            target = hit.obj
+            key = held
+        end
+    end
+    if target == nil then
+        setStatus('weapon template missing: ' .. tostring(weapon))
+        return
+    end
+    if string.lower(key) == string.lower(skinName) then
+        setStatus(weapon .. ' already shows ' .. skinName)
+        return
     end
 
     local model = entry.obj
@@ -796,6 +949,10 @@ local function applySkin(weapon, skinName)
         setStatus(skinName .. ': model not loaded yet')
         return
     end
+    if model == target then
+        setStatus(weapon .. ' already shows ' .. skinName)
+        return
+    end
 
     local modelSounds = countSounds(model)
     local baseSounds = countSounds(target)
@@ -810,13 +967,14 @@ local function applySkin(weapon, skinName)
     local coded = false
     local note = 'off'
     if S.codeOn then
-        coded, note = redirectCode(weapon, skinName, names)
+        coded, note = redirectCode(weapon, key, skinName, names)
     end
-    local effects = redirectEffects(weapon, skinName, names)
-    S.applied[weapon] = { skin = skinName, moves = moves, names = names }
+    local effects = redirectEffects(key, skinName, names)
+    S.applied[weapon] = { skin = skinName, moves = moves, names = names, base = key }
     S.last = {
         weapon = weapon,
         skin = skinName,
+        base = key,
         code = note,
         folder = codeFolder(weapon) ~= nil and codeFolder(weapon).Name or '?',
         sounds = modelSounds,
@@ -912,7 +1070,7 @@ local function catalogText()
             end
         end
     end
-    lines[#lines + 1] = string.format('weapons=%d skins=%d unassigned=%d charms=%d finishers=%d', #S.weapons, #S.skins, S.unassigned, #S.charms, #S.finishers)
+    lines[#lines + 1] = string.format('weapons=%d skins=%d unassigned=%d site+%d site-missing=%d', #S.weapons, #S.skins, S.unassigned, S.siteAdded, S.siteMissing)
     for i = 1, #S.unassignedSamples do
         lines[#lines + 1] = 'unassigned: ' .. S.unassignedSamples[i]
     end
@@ -929,19 +1087,22 @@ local function reportText()
         lines[#lines + 1] = 'code: ' .. (r.codeVms ~= nil and 'Modules/ViewModels ok' or 'Modules/ViewModels missing')
         local folder = codeFolder(S.weapons[1] or '')
         if folder ~= nil then
-            local kids = folder:GetChildren()
-            lines[#lines + 1] = string.format('first code folder: %s (%d children)', folder.Name, #kids)
+            local okKids, kids = pcall(function()
+                return folder:GetChildren()
+            end)
+            local n = okKids and type(kids) == 'table' and #kids or 0
+            lines[#lines + 1] = string.format('first code folder: %s (%d children)', folder.Name, n)
         end
     end
-    lines[#lines + 1] = string.format('weapons=%d skins=%d unresolved=%d', #S.weapons, #S.skins, #S.unresolved)
+    lines[#lines + 1] = string.format('weapons=%d skins=%d unresolved=%d site+%d site-missing=%d', #S.weapons, #S.skins, #S.unresolved, S.siteAdded, S.siteMissing)
     for i = 1, math.min(#S.unresolved, 25) do
         lines[#lines + 1] = 'no model for code entry: ' .. S.unresolved[i]
     end
     local last = S.last
     if last ~= nil then
-        lines[#lines + 1] = string.format('last: %s -> %s', last.weapon, last.skin)
+        lines[#lines + 1] = string.format('last: %s -> %s (base %s)', last.weapon, last.skin, last.base)
         lines[#lines + 1] = string.format('code: %s [folder %s]', last.code, last.folder)
-        lines[#lines + 1] = string.format('sounds in skin model=%d, in weapon template=%d, effects=%d', last.sounds, last.baseSounds, last.effects)
+        lines[#lines + 1] = string.format('sounds in skin model=%d, in base=%d, effects=%d', last.sounds, last.baseSounds, last.effects)
     end
     return table.concat(lines, string.char(10))
 end
@@ -1024,25 +1185,6 @@ local function dumpTree()
     end
 end
 
-local function probeFunctions()
-    task.spawn(function()
-        local ok, list = pcall(function()
-            return lw.functions('Skin', 'ViewModel')
-        end)
-        if not ok or type(list) ~= 'table' then
-            setStatus('function probe failed')
-            return
-        end
-        local lines = {}
-        for i = 1, math.min(#list, 200) do
-            local f = list[i]
-            lines[#lines + 1] = string.format('%s | %s', tostring(f.name), tostring(f.source))
-        end
-        pcall(writefile, 'rivals_skins_functions.txt', table.concat(lines, string.char(10)))
-        setStatus(string.format('probe: %d functions saved', #list))
-    end)
-end
-
 local function refreshAll()
     for i = 1, #S.refreshHooks do
         local ok, err = pcall(S.refreshHooks[i])
@@ -1075,14 +1217,17 @@ buildUI = function()
     S.dropdowns = 0
     S.ready = false
 
-    win = lw.ui.window('Rivals Skins', { size = Vector2.new(680, 560) })
+    win = lw.ui.window('Rivals Skins', { size = Vector2.new(760, 560) })
 
     for _, catName in ipairs(CATEGORIES) do
         local tab = win:tab(catName)
         local left = tab:section('Skins', 'left')
-        local right = tab:section('Info', 'right')
+        local right = tab:section('Skins 2', 'right')
 
-        local countLabel = right:label('counting')
+        local statusLabel = left:label(safe(S.status, 60))
+        S.statusLabels[#S.statusLabels + 1] = statusLabel
+
+        local countLabel = left:label('counting')
         S.refreshHooks[#S.refreshHooks + 1] = function()
             local group = S.byCategory[catName] or {}
             local total = 0
@@ -1093,62 +1238,63 @@ buildUI = function()
         end
 
         local group = S.byCategory[catName] or {}
-        local shown = 0
+        local half = math.ceil(#group / 2)
 
-        for i = 1, #group do
-            local weapon = group[i]
-            local skins = S.byWeapon[weapon] or {}
-            if #skins == 0 then
-                left:label(safe(weapon .. ': no skins found', 60))
-            else
-                shown = shown + 1
-                local perPage = MAX_OPTIONS - 1
-                local pages = math.ceil(#skins / perPage)
-                for page = 1, pages do
-                    local base = (page - 1) * perPage
-                    local choices = { KEEP }
-                    for n = 1, perPage do
-                        local sk = skins[base + n]
-                        if sk == nil then
-                            break
+        local function addWeapons(sec, from, to)
+            local shown = 0
+            for i = from, to do
+                local weapon = group[i]
+                local skins = S.byWeapon[weapon] or {}
+                if #skins == 0 then
+                    sec:label(safe(weapon .. ': no skins', 55))
+                else
+                    shown = shown + 1
+                    local perPage = MAX_OPTIONS - 1
+                    local pages = math.ceil(#skins / perPage)
+                    for page = 1, pages do
+                        local base = (page - 1) * perPage
+                        local choices = { KEEP }
+                        for n = 1, perPage do
+                            local sk = skins[base + n]
+                            if sk == nil then
+                                break
+                            end
+                            choices[#choices + 1] = safe(sk.name, 60)
                         end
-                        choices[#choices + 1] = safe(sk.name, 60)
+                        local caption = weapon
+                        if pages > 1 then
+                            caption = string.format('%s %d/%d', weapon, page, pages)
+                        end
+                        S.dropdowns = S.dropdowns + 1
+                        sec:dropdown(safe(caption, 60), choices, KEEP, function(_, index)
+                            if not S.ready then
+                                return
+                            end
+                            if type(index) ~= 'number' or index <= 1 then
+                                return
+                            end
+                            local sk = skins[base + index - 1]
+                            if sk == nil then
+                                setStatus('nothing picked')
+                                return
+                            end
+                            applySkin(weapon, sk.name)
+                        end)
                     end
-                    local caption = weapon
-                    if pages > 1 then
-                        caption = string.format('%s %d/%d', weapon, page, pages)
-                    end
-                    S.dropdowns = S.dropdowns + 1
-                    left:dropdown(safe(caption, 60), choices, KEEP, function(_, index)
-                        if not S.ready then
-                            return
-                        end
-                        if type(index) ~= 'number' or index <= 1 then
-                            return
-                        end
-                        local sk = skins[base + index - 1]
-                        if sk == nil then
-                            setStatus('nothing picked')
-                            return
-                        end
-                        applySkin(weapon, sk.name)
-                    end)
                 end
             end
+            return shown
         end
 
+        local shown = addWeapons(left, 1, half)
+        shown = shown + addWeapons(right, half + 1, #group)
         if shown == 0 then
-            left:label('No skins in this group yet.')
+            right:label('(no skins found)')
         end
-
-        right:separator()
-        local statusLabel = right:label(safe(S.status, 60))
-        S.statusLabels[#S.statusLabels + 1] = statusLabel
         right:separator()
         right:button('Restore ' .. string.lower(catName), function()
             restoreCategory(catName)
         end)
-        right:button('Restore all', restoreAll)
     end
 
     local charmsTab = win:tab('Charms')
@@ -1172,8 +1318,6 @@ buildUI = function()
     end)
     cr:label(string.format('%d charms found', #S.charms))
     cr:label('Swaps the two models children.')
-    local charmStatus = cr:label(safe(S.status, 60))
-    S.statusLabels[#S.statusLabels + 1] = charmStatus
 
     local finishersTab = win:tab('Finishers')
     local fl = finishersTab:section('Finishers', 'left')
@@ -1196,8 +1340,6 @@ buildUI = function()
     end)
     fr:label(string.format('%d finishers found', #S.finishers))
     fr:label('Swaps the two models children.')
-    local finisherStatus = fr:label(safe(S.status, 60))
-    S.statusLabels[#S.statusLabels + 1] = finisherStatus
 
     local toolsTab = win:tab('Tools')
     local tl = toolsTab:section('Changer', 'left')
@@ -1233,6 +1375,9 @@ buildUI = function()
     local codeLabel = tr:label('code: ?')
     local countsLabel = tr:label('scanning')
     local unassignedLabel = tr:label('0 unassigned')
+    local toolsStatus = tr:label(safe(S.status, 60))
+    S.statusLabels[#S.statusLabels + 1] = toolsStatus
+
     S.refreshHooks[#S.refreshHooks + 1] = function()
         if S.root ~= nil then
             rootLabel.Value = 'root: ViewModels found'
@@ -1245,7 +1390,7 @@ buildUI = function()
             codeLabel.Value = 'code: Modules/ViewModels missing'
         end
         countsLabel.Value = safe(string.format('%d weapons, %d skins', #S.weapons, #S.skins), 60)
-        unassignedLabel.Value = safe(string.format('%d skins not matched to a weapon', S.unassigned), 60)
+        unassignedLabel.Value = safe(string.format('%d not matched, website added %d, %d without model', S.unassigned, S.siteAdded, S.siteMissing), 60)
     end
 
     tr:button('Rescan', function()
@@ -1259,15 +1404,28 @@ buildUI = function()
         refreshAll()
         setStatus(string.format('rescanned: %d weapons, %d skins', #S.weapons, #S.skins))
     end)
+    tr:button('Web skin list', function()
+        task.spawn(function()
+            setStatus('reading the website skin list...')
+            local ok, added, missing = loadSiteList()
+            if not ok then
+                setStatus('website list failed')
+                return
+            end
+            if S.rebuilds < 2 then
+                S.rebuilds = S.rebuilds + 1
+                rebuildUI()
+                return
+            end
+            refreshAll()
+            setStatus(string.format('website list: +%d skins, %d without model', added, missing))
+        end)
+    end)
     tr:separator()
     tr:button('Copy report', copyReport)
     tr:button('Copy catalog', copyCatalog)
     tr:button('Save catalog', dumpCatalog)
     tr:button('Save tree', dumpTree)
-    tr:button('Probe functions', probeFunctions)
-
-    local toolsStatus = tr:label(safe(S.status, 60))
-    S.statusLabels[#S.statusLabels + 1] = toolsStatus
 
     win:show()
     S.visible = true
@@ -1297,6 +1455,12 @@ task.spawn(function()
     end
     scan()
     scanCosmetics()
+    if S.root ~= nil and #S.weapons > 0 then
+        local okWeb, added, missing = loadSiteList()
+        if okWeb then
+            S.status = string.format('website list: +%d skins, %d without model.', added, missing)
+        end
+    end
     if S.root == nil then
         S.status = 'No ViewModels root yet. Join a match, then Rescan.'
     elseif #S.weapons == 0 then
